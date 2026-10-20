@@ -1,0 +1,78 @@
+import { prisma } from "../lib/prisma.js";
+import { calculateProportions } from "../utils/calculateProportions.js";
+
+export class SettlementService {
+  async getMonthlyReport(houseId: string, billingMonth: string) {
+    const house = await prisma.house.findUnique({
+      where: { id: houseId },
+      include: {
+        members: {
+          where: { role: "admin" },
+          select: { pixKey: true, name: true },
+          take: 1,
+        },
+      },
+    });
+
+    if (!house) {
+      throw new Error("Casa não encontrada.");
+    }
+
+    const members = await prisma.member.findMany({
+      where: { houseId },
+    });
+
+    const expenses = await prisma.expense.findMany({
+      where: {
+        houseId,
+        billingMonth,
+        isShared: true,
+      },
+    });
+
+    const debts = await prisma.debt.findMany({
+      where: {
+        houseId,
+        targetMonth: billingMonth,
+        type: "individual",
+        status: { in: ["open", "postponed"] },
+      },
+    });
+
+    const mappedMembers = members.map((m) => ({
+      id: m.id,
+      name: m.name,
+      monthlyIncome: Number(m.monthlyIncome),
+    }));
+
+    const mappedExpenses = expenses.map((e) => ({
+      amount: Number(e.amount),
+      paidByMemberId: e.paidByMemberId,
+    }));
+
+    const mappedDebts = debts
+      .filter((d) => d.debtorMemberId !== null)
+      .map((d) => ({
+        debtorMemberId: d.debtorMemberId as string,
+        amount: Number(d.amount),
+      }));
+
+    const report = calculateProportions(
+      mappedMembers,
+      mappedExpenses,
+      mappedDebts,
+    );
+
+    const adminMember = house.members[0];
+
+    return {
+      houseName: house.name,
+      billingMonth,
+      housePixAccount: {
+        receiverName: adminMember?.name || "Conta da Casa",
+        pixKey: adminMember?.pixKey || null,
+      },
+      ...report,
+    };
+  }
+}

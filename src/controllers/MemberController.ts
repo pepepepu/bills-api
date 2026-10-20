@@ -1,0 +1,48 @@
+import { Request, Response } from "express";
+import { MemberService } from "../services/MemberService.js";
+import { registerMemberSchema, loginSchema } from "../schemas/member.schema.js";
+
+const memberService = new MemberService();
+
+export class MemberController {
+  async register(req: Request, res: Response) {
+    try {
+      const parsedBody = registerMemberSchema.parse(req.body);
+      const result = await memberService.register(parsedBody);
+      return res.status(201).json(result);
+    } catch (error: any) {
+      return res.status(400).json({ error: error.message });
+    }
+  }
+
+  async login(req: Request, res: Response) {
+    try {
+      const parsedBody = loginSchema.parse(req.body);
+      const result = await memberService.login(parsedBody);
+      return res.status(200).json(result);
+    } catch (error: any) {
+      return res.status(401).json({ error: error.message });
+    }
+  }
+
+  async list(req: Request, res: Response) {
+    try {
+      const houseId = req.user?.houseId;
+
+      if (!houseId) {
+        return res
+          .status(400)
+          .json({ error: "Identificador da casa ausente no token." });
+      }
+
+      const members = await memberService.listByHouse(houseId);
+      return res.status(200).json(members);
+    } catch (error: any) {
+      return res.status(500).json({ error: error.message });
+    }
+  }
+
+  async me(req: Request, res: Response) {
+    return res.status(200).json({ user: req.user });
+  }
+}

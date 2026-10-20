@@ -1,0 +1,16 @@
+import { Router } from "express";
+import { memberRoutes } from "./member.routes.js";
+import { expenseRoutes } from "./expense.routes.js";
+import { debtRoutes } from "./debt.routes.js";
+import { supplyRoutes } from "./supply.routes.js";
+import { settlementRoutes } from "./settlement.routes.js";
+
+const router = Router();
+
+router.use("/members", memberRoutes);
+router.use("/expenses", expenseRoutes);
+router.use("/debts", debtRoutes);
+router.use("/supplies", supplyRoutes);
+router.use("/settlement", settlementRoutes);
+
+export { router };
