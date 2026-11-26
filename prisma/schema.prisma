@@ -15,6 +15,7 @@ model House {
   members         Member[]
   expenses        Expense[]
   debts           Debt[]
+  incomes         Income[]
   supplyChecklist SupplyChecklist[]
 }
 
@@ -31,6 +32,7 @@ model Member {
   createdAt     DateTime  @default(now())
   paidExpenses  Expense[]
   debts         Debt[]
+  incomes       Income[]
 }
 
 model Expense {
@@ -74,4 +76,20 @@ model SupplyChecklist {
   actualCost    Decimal  @default(0.00) @db.Decimal(12, 2)
   isPurchased   Boolean  @default(false)
   billingMonth  String
+}
+
+model Income {
+  id           String   @id @default(uuid())
+  houseId      String
+  house        House    @relation(fields: [houseId], references: [id], onDelete: Cascade)
+  memberId     String
+  member       Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  title        String
+  amount       Decimal  @db.Decimal(12, 2)
+  kind         String   @default("salary")
+  received     Boolean  @default(false)
+  billingMonth String
+  createdAt    DateTime @default(now())
+
+  @@index([houseId, billingMonth])
 }
