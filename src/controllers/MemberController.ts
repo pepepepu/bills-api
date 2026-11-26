@@ -1,6 +1,10 @@
 import { Request, Response } from "express";
 import { MemberService } from "../services/MemberService.js";
-import { registerMemberSchema, loginSchema } from "../schemas/member.schema.js";
+import {
+  registerMemberSchema,
+  loginSchema,
+  updateMeSchema,
+} from "../schemas/member.schema.js";
 
 const memberService = new MemberService();
 
@@ -44,5 +48,19 @@ export class MemberController {
 
   async me(req: Request, res: Response) {
     return res.status(200).json({ user: req.user });
+  }
+
+  async updateMe(req: Request, res: Response) {
+    try {
+      const memberId = req.user?.sub;
+      if (!memberId) {
+        return res.status(401).json({ error: "Sessão inválida." });
+      }
+      const data = updateMeSchema.parse(req.body);
+      const member = await memberService.updateMe(memberId, data);
+      return res.status(200).json(member);
+    } catch (error: any) {
+      return res.status(400).json({ error: error.message });
+    }
   }
 }

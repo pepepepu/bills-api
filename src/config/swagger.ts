@@ -54,6 +54,23 @@ export const swaggerDocument = {
           password: { type: "string", example: "123456" },
         },
       },
+      IncomeInput: {
+        type: "object",
+        required: ["title", "amount", "billingMonth"],
+        properties: {
+          title: { type: "string", example: "Freela site" },
+          amount: { type: "number", example: 850 },
+          kind: {
+            type: "string",
+            enum: ["salary", "extra", "voucher"],
+            description:
+              "salary = salário fixo; extra = valor variável que soma na renda do membro no rateio; voucher = vale/benefício (fora do líquido)",
+            example: "extra",
+          },
+          received: { type: "boolean", example: false },
+          billingMonth: { type: "string", example: "2026-11" },
+        },
+      },
       ExpenseInput: {
         type: "object",
         required: ["title", "amount", "frequency", "billingMonth"],
@@ -565,6 +582,93 @@ export const swaggerDocument = {
           200: { description: "Status do item alternado" },
           400: { description: "Dados inválidos" },
         },
+      },
+    },
+    "/api/incomes": {
+      get: {
+        tags: ["Entradas"],
+        summary: "Listar entradas da casa no mês",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "month", in: "query", schema: { type: "string", example: "2026-11" } },
+          { name: "mine", in: "query", schema: { type: "boolean" }, description: "true = só as minhas" },
+        ],
+        responses: { 200: { description: "Lista de entradas" } },
+      },
+      post: {
+        tags: ["Entradas"],
+        summary: "Registrar entrada (do membro logado)",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: { "application/json": { schema: { $ref: "#/components/schemas/IncomeInput" } } },
+        },
+        responses: { 201: { description: "Entrada criada" }, 400: { description: "Dados inválidos" } },
+      },
+    },
+    "/api/incomes/copy": {
+      post: {
+        tags: ["Entradas"],
+        summary: "Copiar salário e vales do membro de um mês para outro",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                properties: {
+                  fromMonth: { type: "string", example: "2026-10" },
+                  toMonth: { type: "string", example: "2026-11" },
+                },
+              },
+            },
+          },
+        },
+        responses: { 201: { description: "Quantidade copiada" } },
+      },
+    },
+    "/api/incomes/{id}": {
+      get: {
+        tags: ["Entradas"],
+        summary: "Buscar entrada",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string" } },
+        ],
+        responses: { 200: { description: "Entrada" }, 404: { description: "Não encontrada" } },
+      },
+      put: {
+        tags: ["Entradas"],
+        summary: "Editar entrada (só quem lançou)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string" } },
+        ],
+        requestBody: {
+          content: { "application/json": { schema: { $ref: "#/components/schemas/IncomeInput" } } },
+        },
+        responses: { 200: { description: "Atualizada" }, 403: { description: "Não é sua" } },
+      },
+      delete: {
+        tags: ["Entradas"],
+        summary: "Excluir entrada (só quem lançou)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string" } },
+        ],
+        responses: { 200: { description: "Excluída" }, 403: { description: "Não é sua" } },
+      },
+    },
+    "/api/incomes/{id}/toggle": {
+      patch: {
+        tags: ["Entradas"],
+        summary: "Marcar/desmarcar como recebida",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string" } },
+        ],
+        responses: { 200: { description: "Alternada" } },
       },
     },
     "/api/settlement": {

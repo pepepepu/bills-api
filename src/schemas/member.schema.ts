@@ -16,5 +16,12 @@ export const loginSchema = z.object({
   password: z.string().min(1),
 });
 
+export const updateMeSchema = z.object({
+  name: z.string().min(2).optional(),
+  monthlyIncome: z.number().nonnegative().optional(),
+  pixKey: z.string().optional().nullable(),
+});
+
+export type UpdateMeInput = z.infer<typeof updateMeSchema>;
 export type RegisterMemberInput = z.infer<typeof registerMemberSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;

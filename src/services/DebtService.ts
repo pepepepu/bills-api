@@ -1,18 +1,25 @@
 import { prisma } from "../lib/prisma.js";
 import { CreateDebtInput, UpdateDebtInput } from "../schemas/debt.schema.js";
 
-export class DebtService {
-  async create(houseId: string, data: CreateDebtInput) {
-    if (data.type === "individual" && !data.debtorMemberId) {
-      throw new Error(
-        "Dívidas individuais exigem a indicação do membro devedor.",
-      );
-    }
+const include = {
+  debtorMember: { select: { id: true, name: true } },
+} as const;
 
+/**
+ * Regra de visibilidade: dívidas da casa ("family") aparecem para todos os
+ * membros; dívidas pessoais ("individual") só para o dono (debtorMemberId).
+ */
+const visibleTo = (memberId: string) => ({
+  OR: [{ type: "family" }, { debtorMemberId: memberId }],
+});
+
+export class DebtService {
+  async create(houseId: string, memberId: string, data: CreateDebtInput) {
     return prisma.debt.create({
       data: {
         houseId,
-        debtorMemberId: data.type === "individual" ? data.debtorMemberId : null,
+        // Dívida pessoal é sempre de quem lançou.
+        debtorMemberId: data.type === "individual" ? memberId : null,
         title: data.title,
         amount: data.amount,
         type: data.type,
@@ -20,52 +27,32 @@ export class DebtService {
         targetMonth: data.targetMonth,
         dueDate: data.dueDate ? new Date(data.dueDate) : null,
       },
-      include: {
-        debtorMember: {
-          select: {
-            id: true,
-            name: true,
-          },
-        },
-      },
+      include,
     });
   }
 
-  async list(houseId: string, targetMonth?: string, type?: string) {
+  async list(
+    houseId: string,
+    memberId: string,
+    targetMonth?: string,
+    type?: string,
+  ) {
     return prisma.debt.findMany({
       where: {
         houseId,
+        ...visibleTo(memberId),
         ...(targetMonth ? { targetMonth } : {}),
         ...(type ? { type } : {}),
       },
-      include: {
-        debtorMember: {
-          select: {
-            id: true,
-            name: true,
-          },
-        },
-      },
-      orderBy: {
-        createdAt: "desc",
-      },
+      include,
+      orderBy: { createdAt: "desc" },
     });
   }
 
-  async getById(houseId: string, id: string) {
+  async getById(houseId: string, memberId: string, id: string) {
     const debt = await prisma.debt.findFirst({
-      where: {
-        id,
-        houseId,
-      },
-      include: {
-        debtorMember: {
-          select: {
-            id: true,
-            name: true,
-          },
-        },
-      },
+      where: { id, houseId, ...visibleTo(memberId) },
+      include,
     });
 
     if (!debt) {
@@ -75,15 +62,19 @@ export class DebtService {
     return debt;
   }
 
-  async update(houseId: string, id: string, data: UpdateDebtInput) {
-    await this.getById(houseId, id);
+  async update(
+    houseId: string,
+    memberId: string,
+    id: string,
+    data: UpdateDebtInput,
+  ) {
+    const current = await this.getById(houseId, memberId, id);
+    const nextType = data.type ?? current.type;
 
     return prisma.debt.update({
       where: { id },
       data: {
-        ...(data.debtorMemberId !== undefined
-          ? { debtorMemberId: data.debtorMemberId }
-          : {}),
+        debtorMemberId: nextType === "individual" ? memberId : null,
         ...(data.title !== undefined ? { title: data.title } : {}),
         ...(data.amount !== undefined ? { amount: data.amount } : {}),
         ...(data.type !== undefined ? { type: data.type } : {}),
@@ -95,19 +86,17 @@ export class DebtService {
           ? { dueDate: data.dueDate ? new Date(data.dueDate) : null }
           : {}),
       },
-      include: {
-        debtorMember: {
-          select: {
-            id: true,
-            name: true,
-          },
-        },
-      },
+      include,
     });
   }
 
-  async postpone(houseId: string, id: string, newDueDate: string) {
-    await this.getById(houseId, id);
+  async postpone(
+    houseId: string,
+    memberId: string,
+    id: string,
+    newDueDate: string,
+  ) {
+    await this.getById(houseId, memberId, id);
 
     return prisma.debt.update({
       where: { id },
@@ -115,46 +104,36 @@ export class DebtService {
         dueDate: new Date(newDueDate),
         status: "postponed",
       },
-      include: {
-        debtorMember: {
-          select: {
-            id: true,
-            name: true,
-          },
-        },
-      },
+      include,
     });
   }
 
-  async rollover(houseId: string, id: string, nextMonth: string) {
-    const originalDebt = await this.getById(houseId, id);
+  async rollover(
+    houseId: string,
+    memberId: string,
+    id: string,
+    nextMonth: string,
+  ) {
+    const originalDebt = await this.getById(houseId, memberId, id);
 
-    const updatedOriginal = await prisma.debt.update({
-      where: { id },
-      data: {
-        status: "rolled_over",
-      },
-    });
-
-    const newRolledDebt = await prisma.debt.create({
-      data: {
-        houseId,
-        debtorMemberId: originalDebt.debtorMemberId,
-        title: `${originalDebt.title} (Rolado de ${originalDebt.targetMonth})`,
-        amount: originalDebt.amount,
-        type: originalDebt.type,
-        status: "open",
-        targetMonth: nextMonth,
-      },
-      include: {
-        debtorMember: {
-          select: {
-            id: true,
-            name: true,
-          },
+    const [updatedOriginal, newRolledDebt] = await prisma.$transaction([
+      prisma.debt.update({
+        where: { id },
+        data: { status: "rolled_over" },
+      }),
+      prisma.debt.create({
+        data: {
+          houseId,
+          debtorMemberId: originalDebt.debtorMemberId,
+          title: `${originalDebt.title} (Rolado de ${originalDebt.targetMonth})`,
+          amount: originalDebt.amount,
+          type: originalDebt.type,
+          status: "open",
+          targetMonth: nextMonth,
         },
-      },
-    });
+        include,
+      }),
+    ]);
 
     return {
       originalDebt: updatedOriginal,
@@ -162,8 +141,8 @@ export class DebtService {
     };
   }
 
-  async delete(houseId: string, id: string) {
-    await this.getById(houseId, id);
+  async delete(houseId: string, memberId: string, id: string) {
+    await this.getById(houseId, memberId, id);
 
     await prisma.debt.delete({
       where: { id },

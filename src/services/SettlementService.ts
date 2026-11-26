@@ -39,10 +39,21 @@ export class SettlementService {
       },
     });
 
+    // Entradas extras do mês somam na renda de cada membro (contribuição).
+    const extras = await prisma.income.groupBy({
+      by: ["memberId"],
+      where: { houseId, billingMonth, kind: "extra" },
+      _sum: { amount: true },
+    });
+    const extraByMember = new Map(
+      extras.map((e) => [e.memberId, Number(e._sum.amount ?? 0)]),
+    );
+
     const mappedMembers = members.map((m) => ({
       id: m.id,
       name: m.name,
       monthlyIncome: Number(m.monthlyIncome),
+      extraIncome: extraByMember.get(m.id) ?? 0,
     }));
 
     const mappedExpenses = expenses.map((e) => ({

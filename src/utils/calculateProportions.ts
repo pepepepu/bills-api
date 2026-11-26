@@ -1,7 +1,10 @@
 export interface MemberIncome {
   id: string;
   name: string;
+  /** Renda fixa declarada no cadastro. */
   monthlyIncome: number;
+  /** Entradas extras do mês (kind = "extra"), somadas à renda fixa. */
+  extraIncome?: number;
 }
 
 export interface SharedExpense {
@@ -17,7 +20,10 @@ export interface IndividualDebt {
 export interface MemberBalance {
   memberId: string;
   name: string;
+  /** Renda considerada no rateio (fixa + extras). */
   monthlyIncome: number;
+  baseIncome: number;
+  extraIncome: number;
   incomeRatio: number;
   expectedShare: number;
   directPayments: number;
@@ -38,10 +44,10 @@ export function calculateProportions(
   expenses: SharedExpense[],
   debts: IndividualDebt[],
 ): SettlementResult {
-  const totalHouseIncome = members.reduce(
-    (acc, m) => acc + Number(m.monthlyIncome),
-    0,
-  );
+  const incomeOf = (m: MemberIncome) =>
+    Number(m.monthlyIncome) + Number(m.extraIncome ?? 0);
+
+  const totalHouseIncome = members.reduce((acc, m) => acc + incomeOf(m), 0);
 
   const totalExpenses = expenses.reduce((acc, e) => acc + Number(e.amount), 0);
 
@@ -51,7 +57,7 @@ export function calculateProportions(
   );
 
   const balances: MemberBalance[] = members.map((member) => {
-    const income = Number(member.monthlyIncome);
+    const income = incomeOf(member);
     const incomeRatio =
       totalHouseIncome > 0
         ? income / totalHouseIncome
@@ -80,6 +86,8 @@ export function calculateProportions(
       memberId: member.id,
       name: member.name,
       monthlyIncome: Number(income.toFixed(2)),
+      baseIncome: Number(Number(member.monthlyIncome).toFixed(2)),
+      extraIncome: Number(Number(member.extraIncome ?? 0).toFixed(2)),
       incomeRatio: Number(incomeRatio.toFixed(4)),
       expectedShare: Number(expectedShare.toFixed(2)),
       directPayments: Number(directPayments.toFixed(2)),

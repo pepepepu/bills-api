@@ -2,7 +2,11 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { prisma } from "../lib/prisma.js";
 import { env } from "../config/env.js";
-import { RegisterMemberInput, LoginInput } from "../schemas/member.schema.js";
+import {
+  RegisterMemberInput,
+  LoginInput,
+  UpdateMeInput,
+} from "../schemas/member.schema.js";
 
 export class MemberService {
   async register(data: RegisterMemberInput) {
@@ -122,6 +126,28 @@ export class MemberService {
         createdAt: true,
       },
       orderBy: { name: "asc" },
+    });
+  }
+
+  async updateMe(memberId: string, data: UpdateMeInput) {
+    return prisma.member.update({
+      where: { id: memberId },
+      data: {
+        ...(data.name !== undefined ? { name: data.name } : {}),
+        ...(data.monthlyIncome !== undefined
+          ? { monthlyIncome: data.monthlyIncome }
+          : {}),
+        ...(data.pixKey !== undefined ? { pixKey: data.pixKey } : {}),
+      },
+      select: {
+        id: true,
+        houseId: true,
+        name: true,
+        email: true,
+        monthlyIncome: true,
+        pixKey: true,
+        role: true,
+      },
     });
   }
 }
