@@ -26,15 +26,15 @@ export const swaggerDocument = {
         properties: {
           houseName: { type: "string", example: "Casa Principal" },
           houseId: { type: "string", format: "uuid" },
-          name: { type: "string", example: "Pedro" },
+          name: { type: "string", example: "Nome do morador" },
           email: {
             type: "string",
             format: "email",
-            example: "pedro@bills.com",
+            example: "morador@email.com",
           },
           password: { type: "string", minLength: 6, example: "123456" },
           monthlyIncome: { type: "number", example: 3500 },
-          pixKey: { type: "string", example: "pedro@pix.com" },
+          pixKey: { type: "string", example: "morador@pix.com" },
           role: {
             type: "string",
             enum: ["admin", "resident"],
@@ -49,7 +49,7 @@ export const swaggerDocument = {
           email: {
             type: "string",
             format: "email",
-            example: "pedro@bills.com",
+            example: "morador@email.com",
           },
           password: { type: "string", example: "123456" },
         },
@@ -119,8 +119,8 @@ export const swaggerDocument = {
               "Parcela deste mês. As seguintes são criadas nos próximos meses (só no POST).",
           },
           installmentTotal: { type: "integer", example: 4 },
-          creditorName: { type: "string", example: "Ana Karla" },
-          creditorPixKey: { type: "string", example: "ana@pix.com" },
+          creditorName: { type: "string", example: "Nome de quem recebe" },
+          creditorPixKey: { type: "string", example: "chave@pix.com" },
         },
       },
       SubscriptionInput: {
