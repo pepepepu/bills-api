@@ -1,5 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { prisma } from "../lib/prisma.js";
 import { CreateDebtInput, UpdateDebtInput } from "../schemas/debt.schema.js";
+import { shiftDate, shiftMonth } from "../utils/month.js";
 
 const include = {
   debtorMember: { select: { id: true, name: true } },
@@ -14,21 +16,58 @@ const visibleTo = (memberId: string) => ({
 });
 
 export class DebtService {
+  /**
+   * Cria a dívida. Se for parcelada (ex.: parcela 2 de 4 em novembro), já cria
+   * as parcelas seguintes nos meses seguintes (3/4 em dezembro, 4/4 em
+   * janeiro), todas no mesmo grupo. Retorna a parcela do mês informado.
+   */
   async create(houseId: string, memberId: string, data: CreateDebtInput) {
-    return prisma.debt.create({
-      data: {
-        houseId,
-        // Dívida pessoal é sempre de quem lançou.
-        debtorMemberId: data.type === "individual" ? memberId : null,
-        title: data.title,
-        amount: data.amount,
-        type: data.type,
-        status: data.status,
-        targetMonth: data.targetMonth,
-        dueDate: data.dueDate ? new Date(data.dueDate) : null,
-      },
-      include,
-    });
+    const base = {
+      houseId,
+      // Dívida pessoal é sempre de quem lançou.
+      debtorMemberId: data.type === "individual" ? memberId : null,
+      title: data.title,
+      amount: data.amount,
+      type: data.type,
+      creditorName: data.creditorName || null,
+      creditorPixKey: data.creditorPixKey || null,
+    };
+    const dueDate = data.dueDate ? new Date(data.dueDate) : null;
+    const n = data.installmentNumber ?? null;
+    const t = data.installmentTotal ?? null;
+
+    if (!n || !t) {
+      return prisma.debt.create({
+        data: {
+          ...base,
+          status: data.status,
+          targetMonth: data.targetMonth,
+          dueDate,
+        },
+        include,
+      });
+    }
+
+    const installmentGroupId = randomUUID();
+    const created = await prisma.$transaction(
+      Array.from({ length: t - n + 1 }, (_, i) =>
+        prisma.debt.create({
+          data: {
+            ...base,
+            installmentNumber: n + i,
+            installmentTotal: t,
+            installmentGroupId,
+            // As próximas parcelas sempre nascem em aberto.
+            status: i === 0 ? data.status : "open",
+            targetMonth: shiftMonth(data.targetMonth, i),
+            dueDate: dueDate ? shiftDate(dueDate, i) : null,
+          },
+          include,
+        }),
+      ),
+    );
+
+    return created[0];
   }
 
   async list(
@@ -62,6 +101,11 @@ export class DebtService {
     return debt;
   }
 
+  /**
+   * Atualiza a dívida. Em dívida parcelada, descrição, valor, tipo e dados de
+   * quem recebe também valem para as parcelas seguintes que ainda não foram
+   * pagas.
+   */
   async update(
     houseId: string,
     memberId: string,
@@ -70,24 +114,57 @@ export class DebtService {
   ) {
     const current = await this.getById(houseId, memberId, id);
     const nextType = data.type ?? current.type;
+    const debtorMemberId =
+      nextType === "individual"
+        ? (current.type === "individual" && current.debtorMemberId) || memberId
+        : null;
 
-    return prisma.debt.update({
-      where: { id },
-      data: {
-        debtorMemberId: nextType === "individual" ? memberId : null,
-        ...(data.title !== undefined ? { title: data.title } : {}),
-        ...(data.amount !== undefined ? { amount: data.amount } : {}),
-        ...(data.type !== undefined ? { type: data.type } : {}),
-        ...(data.status !== undefined ? { status: data.status } : {}),
-        ...(data.targetMonth !== undefined
-          ? { targetMonth: data.targetMonth }
-          : {}),
-        ...(data.dueDate !== undefined
-          ? { dueDate: data.dueDate ? new Date(data.dueDate) : null }
-          : {}),
-      },
-      include,
-    });
+    const shared = {
+      debtorMemberId,
+      ...(data.title !== undefined ? { title: data.title } : {}),
+      ...(data.amount !== undefined ? { amount: data.amount } : {}),
+      ...(data.type !== undefined ? { type: data.type } : {}),
+      ...(data.creditorName !== undefined
+        ? { creditorName: data.creditorName || null }
+        : {}),
+      ...(data.creditorPixKey !== undefined
+        ? { creditorPixKey: data.creditorPixKey || null }
+        : {}),
+    };
+
+    const [updated] = await prisma.$transaction([
+      prisma.debt.update({
+        where: { id },
+        data: {
+          ...shared,
+          ...(data.status !== undefined ? { status: data.status } : {}),
+          ...(data.targetMonth !== undefined
+            ? { targetMonth: data.targetMonth }
+            : {}),
+          ...(data.dueDate !== undefined
+            ? { dueDate: data.dueDate ? new Date(data.dueDate) : null }
+            : {}),
+        },
+        include,
+      }),
+      ...(current.installmentGroupId &&
+      current.installmentNumber != null &&
+      Object.keys(shared).length > 1
+        ? [
+            prisma.debt.updateMany({
+              where: {
+                houseId,
+                installmentGroupId: current.installmentGroupId,
+                installmentNumber: { gt: current.installmentNumber },
+                status: { not: "paid" },
+              },
+              data: shared,
+            }),
+          ]
+        : []),
+    ]);
+
+    return updated;
   }
 
   async postpone(
@@ -130,6 +207,11 @@ export class DebtService {
           type: originalDebt.type,
           status: "open",
           targetMonth: nextMonth,
+          installmentNumber: originalDebt.installmentNumber,
+          installmentTotal: originalDebt.installmentTotal,
+          installmentGroupId: originalDebt.installmentGroupId,
+          creditorName: originalDebt.creditorName,
+          creditorPixKey: originalDebt.creditorPixKey,
         },
         include,
       }),
@@ -141,8 +223,40 @@ export class DebtService {
     };
   }
 
-  async delete(houseId: string, memberId: string, id: string) {
-    await this.getById(houseId, memberId, id);
+  /**
+   * Exclui a dívida. Com scope = "following" e dívida parcelada, exclui também
+   * as parcelas seguintes.
+   */
+  async delete(
+    houseId: string,
+    memberId: string,
+    id: string,
+    scope: "single" | "following" = "single",
+  ) {
+    const debt = await this.getById(houseId, memberId, id);
+
+    if (
+      scope === "following" &&
+      debt.installmentGroupId &&
+      debt.installmentNumber != null
+    ) {
+      const { count } = await prisma.debt.deleteMany({
+        where: {
+          houseId,
+          installmentGroupId: debt.installmentGroupId,
+          OR: [
+            { id },
+            { installmentNumber: { gt: debt.installmentNumber } },
+          ],
+        },
+      });
+      return {
+        message:
+          count > 1
+            ? `${count} parcelas excluídas com sucesso.`
+            : "Dívida excluída com sucesso.",
+      };
+    }
 
     await prisma.debt.delete({
       where: { id },

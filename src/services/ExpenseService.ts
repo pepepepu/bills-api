@@ -4,8 +4,28 @@ import {
   UpdateExpenseInput,
 } from "../schemas/expense.schema.js";
 
+const include = {
+  paidByMember: { select: { id: true, name: true } },
+  ownerMember: { select: { id: true, name: true } },
+} as const;
+
+/**
+ * Regra de visibilidade: contas da casa (isShared) aparecem para todos;
+ * contas "só minha" só para o dono (quem lançou).
+ * Contas antigas sem dono: vale quem pagou; se nem isso, continuam visíveis
+ * (e passam a ter dono na primeira edição).
+ */
+const visibleTo = (memberId: string) => ({
+  OR: [
+    { isShared: true },
+    { ownerMemberId: memberId },
+    { ownerMemberId: null, paidByMemberId: memberId },
+    { ownerMemberId: null, paidByMemberId: null },
+  ],
+});
+
 export class ExpenseService {
-  async create(houseId: string, data: CreateExpenseInput) {
+  async create(houseId: string, memberId: string, data: CreateExpenseInput) {
     let finalStatus = data.status;
     if (data.paidByMemberId && data.status === "pending") {
       finalStatus = "paid_by_member";
@@ -14,6 +34,7 @@ export class ExpenseService {
     return prisma.expense.create({
       data: {
         houseId,
+        ownerMemberId: memberId,
         title: data.title,
         amount: data.amount,
         frequency: data.frequency,
@@ -23,52 +44,38 @@ export class ExpenseService {
         status: finalStatus,
         billingMonth: data.billingMonth,
       },
-      include: {
-        paidByMember: {
-          select: {
-            id: true,
-            name: true,
-          },
-        },
-      },
+      include,
     });
   }
 
-  async list(houseId: string, billingMonth?: string, frequency?: string) {
+  async list(
+    houseId: string,
+    memberId: string,
+    billingMonth?: string,
+    frequency?: string,
+  ) {
     return prisma.expense.findMany({
       where: {
         houseId,
+        ...visibleTo(memberId),
         ...(billingMonth ? { billingMonth } : {}),
         ...(frequency ? { frequency } : {}),
       },
-      include: {
-        paidByMember: {
-          select: {
-            id: true,
-            name: true,
-          },
-        },
-      },
+      include,
       orderBy: {
         createdAt: "desc",
       },
     });
   }
 
-  async getById(houseId: string, id: string) {
+  async getById(houseId: string, memberId: string, id: string) {
     const expense = await prisma.expense.findFirst({
       where: {
         id,
         houseId,
+        ...visibleTo(memberId),
       },
-      include: {
-        paidByMember: {
-          select: {
-            id: true,
-            name: true,
-          },
-        },
-      },
+      include,
     });
 
     if (!expense) {
@@ -78,12 +85,19 @@ export class ExpenseService {
     return expense;
   }
 
-  async update(houseId: string, id: string, data: UpdateExpenseInput) {
-    await this.getById(houseId, id);
+  async update(
+    houseId: string,
+    memberId: string,
+    id: string,
+    data: UpdateExpenseInput,
+  ) {
+    const current = await this.getById(houseId, memberId, id);
 
     return prisma.expense.update({
       where: { id },
       data: {
+        // Conta antiga sem dono passa a ser de quem editou.
+        ...(current.ownerMemberId ? {} : { ownerMemberId: memberId }),
         ...(data.title !== undefined ? { title: data.title } : {}),
         ...(data.amount !== undefined ? { amount: data.amount } : {}),
         ...(data.frequency !== undefined ? { frequency: data.frequency } : {}),
@@ -99,19 +113,12 @@ export class ExpenseService {
           ? { billingMonth: data.billingMonth }
           : {}),
       },
-      include: {
-        paidByMember: {
-          select: {
-            id: true,
-            name: true,
-          },
-        },
-      },
+      include,
     });
   }
 
-  async delete(houseId: string, id: string) {
-    await this.getById(houseId, id);
+  async delete(houseId: string, memberId: string, id: string) {
+    await this.getById(houseId, memberId, id);
 
     await prisma.expense.delete({
       where: { id },

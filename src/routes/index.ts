@@ -5,6 +5,7 @@ import { debtRoutes } from "./debt.routes.js";
 import { supplyRoutes } from "./supply.routes.js";
 import { settlementRoutes } from "./settlement.routes.js";
 import { incomeRoutes } from "./income.routes.js";
+import { subscriptionRoutes } from "./subscription.routes.js";
 
 const router = Router();
 
@@ -14,5 +15,6 @@ router.use("/debts", debtRoutes);
 router.use("/supplies", supplyRoutes);
 router.use("/settlement", settlementRoutes);
 router.use("/incomes", incomeRoutes);
+router.use("/subscriptions", subscriptionRoutes);
 
 export { router };

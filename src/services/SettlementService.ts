@@ -1,5 +1,6 @@
 import { prisma } from "../lib/prisma.js";
 import { calculateProportions } from "../utils/calculateProportions.js";
+import { activeIn } from "./SubscriptionService.js";
 
 export class SettlementService {
   async getMonthlyReport(houseId: string, billingMonth: string) {
@@ -30,6 +31,11 @@ export class SettlementService {
       },
     });
 
+    // Assinaturas da família entram como conta da casa, paga pelo assinante.
+    const familySubscriptions = await prisma.subscription.findMany({
+      where: { houseId, type: "family", ...activeIn(billingMonth) },
+    });
+
     const debts = await prisma.debt.findMany({
       where: {
         houseId,
@@ -56,10 +62,16 @@ export class SettlementService {
       extraIncome: extraByMember.get(m.id) ?? 0,
     }));
 
-    const mappedExpenses = expenses.map((e) => ({
-      amount: Number(e.amount),
-      paidByMemberId: e.paidByMemberId,
-    }));
+    const mappedExpenses = [
+      ...expenses.map((e) => ({
+        amount: Number(e.amount),
+        paidByMemberId: e.paidByMemberId,
+      })),
+      ...familySubscriptions.map((s) => ({
+        amount: Number(s.amount),
+        paidByMemberId: s.ownerMemberId,
+      })),
+    ];
 
     const mappedDebts = debts
       .filter((d) => d.debtorMemberId !== null)

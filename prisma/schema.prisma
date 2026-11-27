@@ -17,6 +17,7 @@ model House {
   debts           Debt[]
   incomes         Income[]
   supplyChecklist SupplyChecklist[]
+  subscriptions   Subscription[]
 }
 
 model Member {
@@ -30,9 +31,11 @@ model Member {
   pixKey        String?
   role          String    @default("resident")
   createdAt     DateTime  @default(now())
-  paidExpenses  Expense[]
+  paidExpenses  Expense[] @relation("ExpensePaidBy")
+  ownExpenses   Expense[] @relation("ExpenseOwner")
   debts         Debt[]
   incomes       Income[]
+  subscriptions Subscription[]
 }
 
 model Expense {
@@ -40,7 +43,10 @@ model Expense {
   houseId        String
   house          House     @relation(fields: [houseId], references: [id], onDelete: Cascade)
   paidByMemberId String?
-  paidByMember   Member?   @relation(fields: [paidByMemberId], references: [id])
+  paidByMember   Member?   @relation("ExpensePaidBy", fields: [paidByMemberId], references: [id])
+  /// Quem lançou a conta. Conta "só minha" (isShared = false) só aparece para o dono.
+  ownerMemberId  String?
+  ownerMember    Member?   @relation("ExpenseOwner", fields: [ownerMemberId], references: [id], onDelete: Cascade)
   title          String
   amount         Decimal   @db.Decimal(12, 2)
   frequency      String
@@ -63,7 +69,17 @@ model Debt {
   status         String    @default("open")
   targetMonth    String
   dueDate        DateTime?
+  /// Parcelamento: parcela deste mês e total. As parcelas seguintes são
+  /// criadas automaticamente nos meses seguintes e compartilham o mesmo grupo.
+  installmentNumber  Int?
+  installmentTotal   Int?
+  installmentGroupId String?
+  /// Para quem o usuário deve (opcional).
+  creditorName   String?
+  creditorPixKey String?
   createdAt      DateTime  @default(now())
+
+  @@index([installmentGroupId])
 }
 
 model SupplyChecklist {
@@ -92,4 +108,42 @@ model Income {
   createdAt    DateTime @default(now())
 
   @@index([houseId, billingMonth])
+}
+
+/// Assinatura mensal recorrente: aparece em todo mês a partir de startMonth
+/// até endMonth (prazo) ou até ser removida.
+model Subscription {
+  id            String                @id @default(uuid())
+  houseId       String
+  house         House                 @relation(fields: [houseId], references: [id], onDelete: Cascade)
+  /// O assinante (quem paga a cobrança).
+  ownerMemberId String
+  ownerMember   Member                @relation(fields: [ownerMemberId], references: [id], onDelete: Cascade)
+  title         String
+  amount        Decimal               @db.Decimal(12, 2)
+  /// "individual" (só o assinante vê) ou "family" (cobrada de todos da casa).
+  type          String                @default("individual")
+  /// Em quantas pessoas a assinatura é dividida, contando o assinante.
+  splitCount    Int                   @default(1)
+  /// Dia do mês da cobrança (1-31).
+  billingDay    Int
+  /// Primeiro mês cobrado ("2026-11").
+  startMonth    String
+  /// Último mês cobrado (prazo). Nulo = sem prazo.
+  endMonth      String?
+  createdAt     DateTime              @default(now())
+  payments      SubscriptionPayment[]
+
+  @@index([houseId])
+}
+
+/// Marca uma assinatura como paga num mês específico.
+model SubscriptionPayment {
+  id             String       @id @default(uuid())
+  subscriptionId String
+  subscription   Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  billingMonth   String
+  paidAt         DateTime     @default(now())
+
+  @@unique([subscriptionId, billingMonth])
 }

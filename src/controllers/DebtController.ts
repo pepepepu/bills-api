@@ -138,7 +138,8 @@ export class DebtController {
       }
 
       const { id } = req.params;
-      const result = await debtService.delete(houseId, memberId, id);
+      const scope = req.query.scope === "following" ? "following" : "single";
+      const result = await debtService.delete(houseId, memberId, id, scope);
       return res.status(200).json(result);
     } catch (error: any) {
       return res.status(400).json({ error: error.message });

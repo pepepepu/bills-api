@@ -112,6 +112,42 @@ export const swaggerDocument = {
           },
           targetMonth: { type: "string", example: "2026-10" },
           dueDate: { type: "string", format: "date-time" },
+          installmentNumber: {
+            type: "integer",
+            example: 2,
+            description:
+              "Parcela deste mês. As seguintes são criadas nos próximos meses (só no POST).",
+          },
+          installmentTotal: { type: "integer", example: 4 },
+          creditorName: { type: "string", example: "Ana Karla" },
+          creditorPixKey: { type: "string", example: "ana@pix.com" },
+        },
+      },
+      SubscriptionInput: {
+        type: "object",
+        required: ["title", "amount", "type", "billingDay", "startMonth"],
+        properties: {
+          title: { type: "string", example: "Netflix" },
+          amount: { type: "number", example: 55.9 },
+          type: {
+            type: "string",
+            enum: ["individual", "family"],
+            description:
+              "individual: só o assinante vê. family: cobrada de todos da casa e entra no rateio.",
+          },
+          splitCount: {
+            type: "integer",
+            example: 2,
+            description: "Em quantas pessoas é dividida, contando o assinante.",
+          },
+          billingDay: { type: "integer", example: 10 },
+          startMonth: { type: "string", example: "2026-11" },
+          endMonth: {
+            type: "string",
+            example: "2027-10",
+            nullable: true,
+            description: "Último mês cobrado (prazo). Nulo = sem prazo.",
+          },
         },
       },
       SupplyInput: {
@@ -385,6 +421,8 @@ export const swaggerDocument = {
             schema: { type: "string" },
           },
         ],
+        description:
+          "Com scope=following numa dívida parcelada, exclui também as parcelas seguintes.",
         responses: {
           200: { description: "Dívida excluída com sucesso" },
           400: { description: "Erro ao excluir dívida" },
@@ -668,6 +706,88 @@ export const swaggerDocument = {
         parameters: [
           { name: "id", in: "path", required: true, schema: { type: "string" } },
         ],
+        responses: { 200: { description: "Alternada" } },
+      },
+    },
+    "/api/subscriptions": {
+      get: {
+        tags: ["Assinaturas"],
+        summary:
+          "Listar assinaturas (com month: só as que cobram no mês, com dueDate, shareAmount e paid)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "month", in: "query", schema: { type: "string", example: "2026-11" } },
+        ],
+        responses: { 200: { description: "Lista de assinaturas" } },
+      },
+      post: {
+        tags: ["Assinaturas"],
+        summary: "Criar assinatura (o assinante é quem está logado)",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: { $ref: "#/components/schemas/SubscriptionInput" },
+            },
+          },
+        },
+        responses: { 201: { description: "Criada" }, 400: { description: "Dados inválidos" } },
+      },
+    },
+    "/api/subscriptions/{id}": {
+      get: {
+        tags: ["Assinaturas"],
+        summary: "Buscar assinatura",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+        responses: { 200: { description: "Encontrada" }, 404: { description: "Não encontrada" } },
+      },
+      put: {
+        tags: ["Assinaturas"],
+        summary: "Atualizar assinatura",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: { $ref: "#/components/schemas/SubscriptionInput" },
+            },
+          },
+        },
+        responses: { 200: { description: "Atualizada" } },
+      },
+      delete: {
+        tags: ["Assinaturas"],
+        summary:
+          "Remover assinatura. Com month, encerra a partir desse mês e mantém o histórico.",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          ...[{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+          { name: "month", in: "query", schema: { type: "string", example: "2026-12" } },
+        ],
+        responses: { 200: { description: "Removida ou encerrada" } },
+      },
+    },
+    "/api/subscriptions/{id}/toggle": {
+      patch: {
+        tags: ["Assinaturas"],
+        summary: "Marcar/desmarcar como paga no mês",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["month"],
+                properties: { month: { type: "string", example: "2026-11" } },
+              },
+            },
+          },
+        },
         responses: { 200: { description: "Alternada" } },
       },
     },

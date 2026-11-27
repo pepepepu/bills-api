@@ -11,14 +11,15 @@ export class ExpenseController {
   async create(req: Request, res: Response) {
     try {
       const houseId = req.user?.houseId;
-      if (!houseId) {
+      const memberId = req.user?.sub;
+      if (!houseId || !memberId) {
         return res
           .status(401)
           .json({ error: "Identificador da casa ausente." });
       }
 
       const parsedBody = createExpenseSchema.parse(req.body);
-      const expense = await expenseService.create(houseId, parsedBody);
+      const expense = await expenseService.create(houseId, memberId, parsedBody);
       return res.status(201).json(expense);
     } catch (error: any) {
       return res.status(400).json({ error: error.message });
@@ -28,7 +29,8 @@ export class ExpenseController {
   async list(req: Request, res: Response) {
     try {
       const houseId = req.user?.houseId;
-      if (!houseId) {
+      const memberId = req.user?.sub;
+      if (!houseId || !memberId) {
         return res
           .status(401)
           .json({ error: "Identificador da casa ausente." });
@@ -37,6 +39,7 @@ export class ExpenseController {
       const { month, frequency } = req.query;
       const expenses = await expenseService.list(
         houseId,
+        memberId,
         typeof month === "string" ? month : undefined,
         typeof frequency === "string" ? frequency : undefined,
       );
@@ -50,14 +53,15 @@ export class ExpenseController {
   async getById(req: Request<{ id: string }>, res: Response) {
     try {
       const houseId = req.user?.houseId;
-      if (!houseId) {
+      const memberId = req.user?.sub;
+      if (!houseId || !memberId) {
         return res
           .status(401)
           .json({ error: "Identificador da casa ausente." });
       }
 
       const { id } = req.params;
-      const expense = await expenseService.getById(houseId, id);
+      const expense = await expenseService.getById(houseId, memberId, id);
       return res.status(200).json(expense);
     } catch (error: any) {
       return res.status(404).json({ error: error.message });
@@ -67,7 +71,8 @@ export class ExpenseController {
   async update(req: Request<{ id: string }>, res: Response) {
     try {
       const houseId = req.user?.houseId;
-      if (!houseId) {
+      const memberId = req.user?.sub;
+      if (!houseId || !memberId) {
         return res
           .status(401)
           .json({ error: "Identificador da casa ausente." });
@@ -75,7 +80,7 @@ export class ExpenseController {
 
       const { id } = req.params;
       const parsedBody = updateExpenseSchema.parse(req.body);
-      const updated = await expenseService.update(houseId, id, parsedBody);
+      const updated = await expenseService.update(houseId, memberId, id, parsedBody);
       return res.status(200).json(updated);
     } catch (error: any) {
       return res.status(400).json({ error: error.message });
@@ -85,14 +90,15 @@ export class ExpenseController {
   async delete(req: Request<{ id: string }>, res: Response) {
     try {
       const houseId = req.user?.houseId;
-      if (!houseId) {
+      const memberId = req.user?.sub;
+      if (!houseId || !memberId) {
         return res
           .status(401)
           .json({ error: "Identificador da casa ausente." });
       }
 
       const { id } = req.params;
-      const result = await expenseService.delete(houseId, id);
+      const result = await expenseService.delete(houseId, memberId, id);
       return res.status(200).json(result);
     } catch (error: any) {
       return res.status(400).json({ error: error.message });
