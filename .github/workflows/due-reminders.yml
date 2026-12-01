@@ -1,0 +1,22 @@
+# Lembretes de vencimento por e-mail: todo dia às 8h (Maceió) chama a API.
+# Configure em Settings > Secrets and variables > Actions:
+#   API_URL      ex.: https://bills-api.onrender.com
+#   CRON_SECRET  o mesmo valor da variável CRON_SECRET da API
+name: Lembretes de vencimento
+
+on:
+  schedule:
+    - cron: "0 11 * * *"
+  workflow_dispatch:
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Acordar a API
+        run: curl -s --max-time 90 --retry 3 --retry-delay 20 "${{ secrets.API_URL }}/health"
+      - name: Enviar lembretes
+        run: |
+          curl -sS --fail-with-body --max-time 120 --retry 2 --retry-delay 30 \
+            -X POST "${{ secrets.API_URL }}/api/notifications/run" \
+            -H "x-cron-secret: ${{ secrets.CRON_SECRET }}"

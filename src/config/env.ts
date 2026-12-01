@@ -6,6 +6,14 @@ const envSchema = z.object({
   DATABASE_URL: z.string().url(),
   DIRECT_URL: z.string().url(),
   JWT_SECRET: z.string().min(10),
+  /** Chave da Resend (https://resend.com) para enviar e-mails. Sem ela, nada é enviado. */
+  RESEND_API_KEY: z.string().optional(),
+  /** Remetente. Sem domínio próprio, use "Bills <onboarding@resend.dev>". */
+  EMAIL_FROM: z.string().default("Bills <onboarding@resend.dev>"),
+  /** Segredo que o agendador manda no header x-cron-secret. */
+  CRON_SECRET: z.string().min(10).optional(),
+  /** Link do botão "Abrir o Bills" nos e-mails. */
+  APP_URL: z.string().url().optional(),
   NODE_ENV: z
     .enum(["development", "production", "test"])
     .default("development"),

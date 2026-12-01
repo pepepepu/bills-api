@@ -3,7 +3,7 @@ import {
   CreateSubscriptionInput,
   UpdateSubscriptionInput,
 } from "../schemas/subscription.schema.js";
-import { dateInMonth, shiftMonth } from "../utils/month.js";
+import { dateInCycle, shiftMonth } from "../utils/month.js";
 
 const include = {
   ownerMember: { select: { id: true, name: true } },
@@ -32,6 +32,8 @@ const forMonth = (
   s: SubscriptionRow & { payments?: { billingMonth: string }[] },
   month: string,
   memberCount: number,
+  /** Dia em que começa a janela de pagamentos de quem está vendo. */
+  cycleStartDay = 1,
 ) => {
   const amount = Number(s.amount);
   const people = s.type === "family" ? Math.max(memberCount, 1) : s.splitCount;
@@ -39,7 +41,7 @@ const forMonth = (
   return {
     ...rest,
     billingMonth: month,
-    dueDate: dateInMonth(month, s.billingDay).toISOString(),
+    dueDate: dateInCycle(month, s.billingDay, cycleStartDay).toISOString(),
     /** Quanto fica para cada pessoa (família: igual entre os membros só como referência; no rateio vale a renda). */
     shareAmount: Number((amount / people).toFixed(2)),
     paid: (payments ?? []).some((p) => p.billingMonth === month),
@@ -77,7 +79,7 @@ export class SubscriptionService {
       });
     }
 
-    const [items, memberCount] = await Promise.all([
+    const [items, memberCount, viewer] = await Promise.all([
       prisma.subscription.findMany({
         where: {
           houseId,
@@ -90,9 +92,15 @@ export class SubscriptionService {
         orderBy: { billingDay: "asc" },
       }),
       prisma.member.count({ where: { houseId } }),
+      prisma.member.findUnique({
+        where: { id: memberId },
+        select: { cycleStartDay: true },
+      }),
     ]);
 
-    return items.map((s) => forMonth(s, month, memberCount));
+    return items.map((s) =>
+      forMonth(s, month, memberCount, viewer?.cycleStartDay ?? 1),
+    );
   }
 
   async getById(houseId: string, memberId: string, id: string) {

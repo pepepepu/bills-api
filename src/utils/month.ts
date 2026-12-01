@@ -18,6 +18,16 @@ export const shiftDate = (date: Date, delta: number) => {
   return d;
 };
 
+/**
+ * Vencimento de uma cobrança do dia `day` dentro da janela de pagamentos do
+ * mês. Com a janela começando no dia `startDay` (ex.: 25), o mês "2026-12"
+ * vai de 25/11 a 24/12: uma cobrança do dia 25 cai em 25/11.
+ */
+export const dateInCycle = (month: string, day: number, startDay = 1) =>
+  startDay > 1 && day >= startDay
+    ? dateInMonth(shiftMonth(month, -1), day)
+    : dateInMonth(month, day);
+
 /** Data (meio-dia UTC) do dia `day` em "2026-11", limitada ao fim do mês. */
 export const dateInMonth = (month: string, day: number) => {
   const [y, m] = month.split("-").map(Number);

@@ -29,6 +29,17 @@ model Member {
   password      String
   monthlyIncome Decimal   @db.Decimal(12, 2)
   pixKey        String?
+  /// Dia em que começa a janela de pagamentos do membro (1-28).
+  /// Ex.: 25 => o mês "2026-12" vai de 25/11 a 24/12. 1 = mês do calendário.
+  cycleStartDay Int       @default(1)
+  /// Lembretes de vencimento por e-mail.
+  emailNotifications Boolean @default(false)
+  /// Quantos dias antes do vencimento avisar (0 = só no dia).
+  notifyDaysBefore   Int     @default(2)
+  /// Também avisar contas que passaram do vencimento sem pagar.
+  notifyOverdue      Boolean @default(true)
+  /// Tema do app: "light", "dark" ou "system" (segue o aparelho).
+  themePreference    String  @default("system")
   role          String    @default("resident")
   createdAt     DateTime  @default(now())
   paidExpenses  Expense[] @relation("ExpensePaidBy")
@@ -36,6 +47,21 @@ model Member {
   debts         Debt[]
   incomes       Income[]
   subscriptions Subscription[]
+  emailReminders EmailReminder[]
+}
+
+/// Lembretes já enviados, para não mandar o mesmo aviso duas vezes.
+model EmailReminder {
+  id       String   @id @default(uuid())
+  memberId String
+  member   Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  /// "expense:<id>", "debt:<id>" ou "subscription:<id>:<mês>"
+  itemKey  String
+  /// "soon" (vence em breve), "today" (vence hoje) ou "overdue" (atrasada)
+  stage    String
+  sentAt   DateTime @default(now())
+
+  @@unique([memberId, itemKey, stage])
 }
 
 model Expense {

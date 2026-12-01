@@ -20,6 +20,16 @@ export const updateMeSchema = z.object({
   name: z.string().min(2).optional(),
   monthlyIncome: z.number().nonnegative().optional(),
   pixKey: z.string().optional().nullable(),
+  /** Dia em que começa a janela de pagamentos (1-28). */
+  cycleStartDay: z.number().int().min(1).max(28).optional(),
+  /** Novo e-mail de login. Exige a senha atual. */
+  email: z.string().email().optional(),
+  currentPassword: z.string().min(1).optional(),
+  emailNotifications: z.boolean().optional(),
+  notifyDaysBefore: z.number().int().min(0).max(7).optional(),
+  notifyOverdue: z.boolean().optional(),
+  /** Tema do app. "system" segue o aparelho. */
+  themePreference: z.enum(["light", "dark", "system"]).optional(),
 });
 
 export type UpdateMeInput = z.infer<typeof updateMeSchema>;

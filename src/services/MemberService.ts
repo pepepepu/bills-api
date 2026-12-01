@@ -8,6 +8,23 @@ import {
   UpdateMeInput,
 } from "../schemas/member.schema.js";
 
+/** Campos do membro que voltam para o app (nunca a senha). */
+const memberSelect = {
+  id: true,
+  houseId: true,
+  name: true,
+  email: true,
+  monthlyIncome: true,
+  pixKey: true,
+  cycleStartDay: true,
+  emailNotifications: true,
+  notifyDaysBefore: true,
+  notifyOverdue: true,
+  themePreference: true,
+  role: true,
+  createdAt: true,
+} as const;
+
 export class MemberService {
   async register(data: RegisterMemberInput) {
     const existingMember = await prisma.member.findUnique({
@@ -49,16 +66,7 @@ export class MemberService {
         pixKey: data.pixKey,
         role: data.role,
       },
-      select: {
-        id: true,
-        houseId: true,
-        name: true,
-        email: true,
-        monthlyIncome: true,
-        pixKey: true,
-        role: true,
-        createdAt: true,
-      },
+      select: memberSelect,
     });
 
     const token = jwt.sign(
@@ -99,18 +107,11 @@ export class MemberService {
       { expiresIn: "30d" },
     );
 
-    return {
-      member: {
-        id: member.id,
-        houseId: member.houseId,
-        name: member.name,
-        email: member.email,
-        monthlyIncome: member.monthlyIncome,
-        pixKey: member.pixKey,
-        role: member.role,
-      },
-      token,
-    };
+    const safe = await prisma.member.findUniqueOrThrow({
+      where: { id: member.id },
+      select: memberSelect,
+    });
+    return { member: safe, token };
   }
 
   async listByHouse(houseId: string) {
@@ -130,6 +131,23 @@ export class MemberService {
   }
 
   async updateMe(memberId: string, data: UpdateMeInput) {
+    const current = await prisma.member.findUnique({ where: { id: memberId } });
+    if (!current) throw new Error("Membro não encontrado.");
+
+    const newEmail = data.email?.trim().toLowerCase();
+    const changingEmail = !!newEmail && newEmail !== current.email.toLowerCase();
+    if (changingEmail) {
+      if (!data.currentPassword) {
+        throw new Error("Informe sua senha atual para trocar o e-mail.");
+      }
+      const ok = await bcrypt.compare(data.currentPassword, current.password);
+      if (!ok) throw new Error("Senha atual incorreta.");
+      const taken = await prisma.member.findUnique({
+        where: { email: newEmail },
+      });
+      if (taken) throw new Error("Já existe um membro com este e-mail.");
+    }
+
     return prisma.member.update({
       where: { id: memberId },
       data: {
@@ -138,16 +156,24 @@ export class MemberService {
           ? { monthlyIncome: data.monthlyIncome }
           : {}),
         ...(data.pixKey !== undefined ? { pixKey: data.pixKey } : {}),
+        ...(data.cycleStartDay !== undefined
+          ? { cycleStartDay: data.cycleStartDay }
+          : {}),
+        ...(changingEmail ? { email: newEmail } : {}),
+        ...(data.emailNotifications !== undefined
+          ? { emailNotifications: data.emailNotifications }
+          : {}),
+        ...(data.notifyDaysBefore !== undefined
+          ? { notifyDaysBefore: data.notifyDaysBefore }
+          : {}),
+        ...(data.notifyOverdue !== undefined
+          ? { notifyOverdue: data.notifyOverdue }
+          : {}),
+        ...(data.themePreference !== undefined
+          ? { themePreference: data.themePreference }
+          : {}),
       },
-      select: {
-        id: true,
-        houseId: true,
-        name: true,
-        email: true,
-        monthlyIncome: true,
-        pixKey: true,
-        role: true,
-      },
+      select: memberSelect,
     });
   }
 }

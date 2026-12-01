@@ -201,6 +201,36 @@ export const swaggerDocument = {
         },
       },
     },
+    "/api/notifications/test": {
+      post: {
+        tags: ["Notificações"],
+        summary: "Enviar um e-mail de lembrete de teste para o próprio usuário",
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: { description: "E-mail enviado" },
+          400: { description: "E-mail não configurado ou falha no envio" },
+        },
+      },
+    },
+    "/api/notifications/run": {
+      post: {
+        tags: ["Notificações"],
+        summary:
+          "Rodada diária de lembretes (agendador). Exige o header x-cron-secret.",
+        parameters: [
+          {
+            in: "header",
+            name: "x-cron-secret",
+            required: true,
+            schema: { type: "string" },
+          },
+        ],
+        responses: {
+          200: { description: "Resumo dos envios" },
+          401: { description: "Segredo inválido" },
+        },
+      },
+    },
     "/api/members/me": {
       get: {
         tags: ["Membros"],
@@ -208,6 +238,58 @@ export const swaggerDocument = {
         security: [{ bearerAuth: [] }],
         responses: {
           200: { description: "Dados do token autenticado" },
+          401: { description: "Não autorizado" },
+        },
+      },
+      put: {
+        tags: ["Membros"],
+        summary: "Atualizar os dados do membro logado",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                properties: {
+                  name: { type: "string", example: "Fulano" },
+                  monthlyIncome: { type: "number", example: 3500 },
+                  pixKey: { type: "string", nullable: true },
+                  cycleStartDay: {
+                    type: "integer",
+                    minimum: 1,
+                    maximum: 28,
+                    example: 25,
+                    description:
+                      "Dia em que começa a janela de pagamentos. 25 = o mês de dezembro vai de 25/11 a 24/12.",
+                  },
+                  email: {
+                    type: "string",
+                    format: "email",
+                    description: "Novo e-mail de login. Exige currentPassword.",
+                  },
+                  currentPassword: { type: "string" },
+                  emailNotifications: { type: "boolean", example: true },
+                  notifyDaysBefore: {
+                    type: "integer",
+                    minimum: 0,
+                    maximum: 7,
+                    example: 2,
+                  },
+                  notifyOverdue: { type: "boolean", example: true },
+                  themePreference: {
+                    type: "string",
+                    enum: ["light", "dark", "system"],
+                    example: "dark",
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: "Membro atualizado" },
+          400: { description: "Dados inválidos" },
           401: { description: "Não autorizado" },
         },
       },
