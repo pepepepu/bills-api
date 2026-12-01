@@ -147,7 +147,7 @@ export function dueReminderEmail(opts: {
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows}${button}</table>
         </td></tr>
         <tr><td align="center" style="padding:18px 12px 0;font:400 12px/1.5 -apple-system,'Segoe UI',Arial,sans-serif;color:rgba(60,60,67,0.6);">
-          Você recebe este e-mail porque ativou os lembretes em Configurações no Bills.<br>Para parar, é só desligar por lá.
+          Você recebe este e-mail porque ativou os lembretes em Configurações no Bills.<br>Para parar, é só desligar por lá. Este é um e-mail automático: não precisa responder.
         </td></tr>
       </table>
     </td></tr>

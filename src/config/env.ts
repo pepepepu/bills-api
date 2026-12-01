@@ -6,9 +6,15 @@ const envSchema = z.object({
   DATABASE_URL: z.string().url(),
   DIRECT_URL: z.string().url(),
   JWT_SECRET: z.string().min(10),
-  /** Chave da Resend (https://resend.com) para enviar e-mails. Sem ela, nada é enviado. */
+  /** Chave de API do Brevo (https://brevo.com). Tem prioridade sobre a Resend. */
+  BREVO_API_KEY: z.string().optional(),
+  /** Remetente verificado no Brevo (ex.: bills.financas@gmail.com). */
+  EMAIL_FROM_ADDRESS: z.string().email().optional(),
+  /** Nome que aparece como remetente. */
+  EMAIL_FROM_NAME: z.string().default("Bills"),
+  /** Alternativa: chave da Resend (exige domínio próprio para enviar a outros). */
   RESEND_API_KEY: z.string().optional(),
-  /** Remetente. Sem domínio próprio, use "Bills <onboarding@resend.dev>". */
+  /** Remetente na Resend. Sem domínio próprio, use "Bills <onboarding@resend.dev>". */
   EMAIL_FROM: z.string().default("Bills <onboarding@resend.dev>"),
   /** Segredo que o agendador manda no header x-cron-secret. */
   CRON_SECRET: z.string().min(10).optional(),
