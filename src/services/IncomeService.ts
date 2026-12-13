@@ -1,8 +1,17 @@
 import { prisma } from "../lib/prisma.js";
 import {
   CreateIncomeInput,
+  IncomeScope,
   UpdateIncomeInput,
 } from "../schemas/income.schema.js";
+import { shiftDate } from "../utils/month.js";
+
+/** Meses entre "2026-11" e "2027-01" (= 2). */
+const monthsBetween = (from: string, to: string) => {
+  const [fy, fm] = from.split("-").map(Number);
+  const [ty, tm] = to.split("-").map(Number);
+  return (ty - fy) * 12 + (tm - fm);
+};
 
 const include = {
   member: { select: { id: true, name: true } },
@@ -19,21 +28,39 @@ export class IncomeService {
         kind: data.kind,
         received: data.received,
         billingMonth: data.billingMonth,
+        isShared: data.isShared,
+        expectedDate: data.expectedDate ? new Date(data.expectedDate) : null,
       },
       include,
     });
   }
 
-  /** Entradas da casa no mês. Com memberId, só as daquele membro. */
-  async list(houseId: string, billingMonth?: string, memberId?: string) {
+  /**
+   * Entradas da casa no mês.
+   * scope "mine": só as pessoais do membro · "house": só as da casa ·
+   * "all" (padrão): todas da casa (a tela de Compras soma os vales de todos).
+   */
+  async list(
+    houseId: string,
+    memberId: string,
+    billingMonth?: string,
+    scope: IncomeScope = "all",
+    kind?: string,
+  ) {
     return prisma.income.findMany({
       where: {
         houseId,
         ...(billingMonth ? { billingMonth } : {}),
-        ...(memberId ? { memberId } : {}),
+        ...(scope === "mine" ? { memberId, isShared: false } : {}),
+        ...(scope === "house" ? { isShared: true } : {}),
+        ...(kind ? { kind } : {}),
       },
       include,
-      orderBy: [{ kind: "desc" }, { createdAt: "asc" }],
+      orderBy: [
+        { expectedDate: { sort: "asc", nulls: "last" } },
+        { kind: "desc" },
+        { createdAt: "asc" },
+      ],
     });
   }
 
@@ -46,10 +73,13 @@ export class IncomeService {
     return income;
   }
 
-  /** Só quem lançou a entrada pode mexer nela. */
+  /**
+   * Entrada pessoal: só quem lançou mexe. Entrada da casa (isShared):
+   * qualquer morador mexe.
+   */
   private async getOwned(houseId: string, memberId: string, id: string) {
     const income = await this.getById(houseId, id);
-    if (income.memberId !== memberId) {
+    if (!income.isShared && income.memberId !== memberId) {
       throw new Error("Só quem lançou a entrada pode alterá-la.");
     }
     return income;
@@ -61,7 +91,15 @@ export class IncomeService {
     id: string,
     data: UpdateIncomeInput,
   ) {
-    await this.getOwned(houseId, memberId, id);
+    const income = await this.getOwned(houseId, memberId, id);
+    // Trocar entre pessoal e da casa: só quem lançou.
+    if (
+      data.isShared !== undefined &&
+      data.isShared !== income.isShared &&
+      income.memberId !== memberId
+    ) {
+      throw new Error("Só quem lançou a entrada pode mudar se ela é da casa.");
+    }
     return prisma.income.update({
       where: { id },
       data: {
@@ -71,6 +109,14 @@ export class IncomeService {
         ...(data.received !== undefined ? { received: data.received } : {}),
         ...(data.billingMonth !== undefined
           ? { billingMonth: data.billingMonth }
+          : {}),
+        ...(data.isShared !== undefined ? { isShared: data.isShared } : {}),
+        ...(data.expectedDate !== undefined
+          ? {
+              expectedDate: data.expectedDate
+                ? new Date(data.expectedDate)
+                : null,
+            }
           : {}),
       },
       include,
@@ -111,6 +157,9 @@ export class IncomeService {
       },
     });
 
+    // A previsão anda junto com o mês (normalmente +1).
+    const delta = monthsBetween(fromMonth, toMonth);
+
     if (previous.length > 0) {
       await prisma.income.createMany({
         data: previous.map((p) => ({
@@ -121,6 +170,8 @@ export class IncomeService {
           kind: p.kind,
           received: false,
           billingMonth: toMonth,
+          isShared: p.isShared,
+          expectedDate: p.expectedDate ? shiftDate(p.expectedDate, delta) : null,
         })),
       });
     }

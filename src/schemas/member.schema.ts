@@ -30,6 +30,8 @@ export const updateMeSchema = z.object({
   notifyOverdue: z.boolean().optional(),
   /** Tema do app. "system" segue o aparelho. */
   themePreference: z.enum(["light", "dark", "system"]).optional(),
+  /** Modo vendedor: libera a aba de vendas. */
+  sellerMode: z.boolean().optional(),
 });
 
 export type UpdateMeInput = z.infer<typeof updateMeSchema>;

@@ -18,36 +18,40 @@ model House {
   incomes         Income[]
   supplyChecklist SupplyChecklist[]
   subscriptions   Subscription[]
+  receivables     Receivable[]
 }
 
 model Member {
-  id            String    @id @default(uuid())
-  houseId       String
-  house         House     @relation(fields: [houseId], references: [id], onDelete: Cascade)
-  name          String
-  email         String    @unique
-  password      String
-  monthlyIncome Decimal   @db.Decimal(12, 2)
-  pixKey        String?
+  id                 String          @id @default(uuid())
+  houseId            String
+  house              House           @relation(fields: [houseId], references: [id], onDelete: Cascade)
+  name               String
+  email              String          @unique
+  password           String
+  monthlyIncome      Decimal         @db.Decimal(12, 2)
+  pixKey             String?
   /// Dia em que começa a janela de pagamentos do membro (1-28).
   /// Ex.: 25 => o mês "2026-12" vai de 25/11 a 24/12. 1 = mês do calendário.
-  cycleStartDay Int       @default(1)
+  cycleStartDay      Int             @default(1)
   /// Lembretes de vencimento por e-mail.
-  emailNotifications Boolean @default(false)
+  emailNotifications Boolean         @default(false)
   /// Quantos dias antes do vencimento avisar (0 = só no dia).
-  notifyDaysBefore   Int     @default(2)
+  notifyDaysBefore   Int             @default(2)
   /// Também avisar contas que passaram do vencimento sem pagar.
-  notifyOverdue      Boolean @default(true)
+  notifyOverdue      Boolean         @default(true)
   /// Tema do app: "light", "dark" ou "system" (segue o aparelho).
-  themePreference    String  @default("system")
-  role          String    @default("resident")
-  createdAt     DateTime  @default(now())
-  paidExpenses  Expense[] @relation("ExpensePaidBy")
-  ownExpenses   Expense[] @relation("ExpenseOwner")
-  debts         Debt[]
-  incomes       Income[]
-  subscriptions Subscription[]
-  emailReminders EmailReminder[]
+  themePreference    String          @default("system")
+  /// Modo vendedor: libera a aba de vendas em "Quem me deve".
+  sellerMode         Boolean         @default(false)
+  role               String          @default("resident")
+  createdAt          DateTime        @default(now())
+  paidExpenses       Expense[]       @relation("ExpensePaidBy")
+  ownExpenses        Expense[]       @relation("ExpenseOwner")
+  debts              Debt[]
+  incomes            Income[]
+  subscriptions      Subscription[]
+  emailReminders     EmailReminder[]
+  receivables        Receivable[]
 }
 
 /// Lembretes já enviados, para não mandar o mesmo aviso duas vezes.
@@ -84,54 +88,60 @@ model Expense {
 }
 
 model Debt {
-  id             String    @id @default(uuid())
-  houseId        String
-  house          House     @relation(fields: [houseId], references: [id], onDelete: Cascade)
-  debtorMemberId String?
-  debtorMember   Member?   @relation(fields: [debtorMemberId], references: [id])
-  title          String
-  amount         Decimal   @db.Decimal(12, 2)
-  type           String
-  status         String    @default("open")
-  targetMonth    String
-  dueDate        DateTime?
+  id                 String    @id @default(uuid())
+  houseId            String
+  house              House     @relation(fields: [houseId], references: [id], onDelete: Cascade)
+  debtorMemberId     String?
+  debtorMember       Member?   @relation(fields: [debtorMemberId], references: [id])
+  title              String
+  amount             Decimal   @db.Decimal(12, 2)
+  type               String
+  status             String    @default("open")
+  targetMonth        String
+  dueDate            DateTime?
   /// Parcelamento: parcela deste mês e total. As parcelas seguintes são
   /// criadas automaticamente nos meses seguintes e compartilham o mesmo grupo.
   installmentNumber  Int?
   installmentTotal   Int?
   installmentGroupId String?
   /// Para quem o usuário deve (opcional).
-  creditorName   String?
-  creditorPixKey String?
-  createdAt      DateTime  @default(now())
+  creditorName       String?
+  creditorPixKey     String?
+  createdAt          DateTime  @default(now())
 
   @@index([installmentGroupId])
 }
 
 model SupplyChecklist {
-  id            String   @id @default(uuid())
+  id            String  @id @default(uuid())
   houseId       String
-  house         House    @relation(fields: [houseId], references: [id], onDelete: Cascade)
+  house         House   @relation(fields: [houseId], references: [id], onDelete: Cascade)
   itemName      String
   category      String
-  estimatedCost Decimal  @default(0.00) @db.Decimal(12, 2)
-  actualCost    Decimal  @default(0.00) @db.Decimal(12, 2)
-  isPurchased   Boolean  @default(false)
+  estimatedCost Decimal @default(0.00) @db.Decimal(12, 2)
+  actualCost    Decimal @default(0.00) @db.Decimal(12, 2)
+  isPurchased   Boolean @default(false)
   billingMonth  String
+  /// Como foi pago: "cash" (dinheiro) ou "voucher" (vale).
+  paymentMethod String  @default("cash")
 }
 
 model Income {
-  id           String   @id @default(uuid())
+  id           String    @id @default(uuid())
   houseId      String
-  house        House    @relation(fields: [houseId], references: [id], onDelete: Cascade)
+  house        House     @relation(fields: [houseId], references: [id], onDelete: Cascade)
   memberId     String
-  member       Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  member       Member    @relation(fields: [memberId], references: [id], onDelete: Cascade)
   title        String
-  amount       Decimal  @db.Decimal(12, 2)
-  kind         String   @default("salary")
-  received     Boolean  @default(false)
+  amount       Decimal   @db.Decimal(12, 2)
+  kind         String    @default("salary")
+  received     Boolean   @default(false)
   billingMonth String
-  createdAt    DateTime @default(now())
+  /// Entrada da casa (não é de ninguém): qualquer morador pode alterar.
+  isShared     Boolean   @default(false)
+  /// Previsão de quando o dinheiro entra.
+  expectedDate DateTime?
+  createdAt    DateTime  @default(now())
 
   @@index([houseId, billingMonth])
 }
@@ -172,4 +182,45 @@ model SubscriptionPayment {
   paidAt         DateTime     @default(now())
 
   @@unique([subscriptionId, billingMonth])
+}
+
+/// Valor a receber: "Quem me deve" (personal) ou venda (sale). Só o dono vê.
+model Receivable {
+  id             String                  @id @default(uuid())
+  houseId        String
+  house          House                   @relation(fields: [houseId], references: [id], onDelete: Cascade)
+  memberId       String
+  member         Member                  @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  /// "personal" (Quem me deve) ou "sale" (venda).
+  kind           String                  @default("personal")
+  debtorName     String
+  debtorPhone    String?
+  /// Motivo do empréstimo ou produto vendido.
+  title          String
+  originalAmount Decimal                 @db.Decimal(12, 2)
+  /// Desconto fixo em R$.
+  discount       Decimal                 @default(0) @db.Decimal(12, 2)
+  /// Valor final (original - desconto).
+  amount         Decimal                 @db.Decimal(12, 2)
+  saleDate       DateTime?
+  /// pix | cash | card | boleto | other
+  paymentMethod  String?
+  notes          String?
+  createdAt      DateTime                @default(now())
+  installments   ReceivableInstallment[]
+
+  @@index([memberId, kind])
+}
+
+/// Parcela de um valor a receber.
+model ReceivableInstallment {
+  id           String     @id @default(uuid())
+  receivableId String
+  receivable   Receivable @relation(fields: [receivableId], references: [id], onDelete: Cascade)
+  number       Int
+  amount       Decimal    @db.Decimal(12, 2)
+  dueDate      DateTime
+  paidAt       DateTime?
+
+  @@unique([receivableId, number])
 }

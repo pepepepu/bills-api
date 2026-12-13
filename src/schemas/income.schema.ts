@@ -11,6 +11,10 @@ export const createIncomeSchema = z.object({
   kind: incomeKind.default("salary"),
   received: z.boolean().default(false),
   billingMonth: month,
+  /** Entrada da casa (não é de ninguém). */
+  isShared: z.boolean().default(false),
+  /** Previsão de entrada. */
+  expectedDate: z.string().datetime().optional().nullable(),
 });
 
 export const updateIncomeSchema = z.object({
@@ -19,7 +23,12 @@ export const updateIncomeSchema = z.object({
   kind: incomeKind.optional(),
   received: z.boolean().optional(),
   billingMonth: month.optional(),
+  isShared: z.boolean().optional(),
+  expectedDate: z.string().datetime().optional().nullable(),
 });
+
+/** mine: só minhas pessoais · house: entradas da casa · all: tudo da casa */
+export const incomeScope = z.enum(["mine", "house", "all"]);
 
 export const copyIncomesSchema = z.object({
   fromMonth: month,
@@ -28,3 +37,4 @@ export const copyIncomesSchema = z.object({
 
 export type CreateIncomeInput = z.infer<typeof createIncomeSchema>;
 export type UpdateIncomeInput = z.infer<typeof updateIncomeSchema>;
+export type IncomeScope = z.infer<typeof incomeScope>;

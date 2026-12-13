@@ -3,6 +3,8 @@ import { IncomeService } from "../services/IncomeService.js";
 import {
   copyIncomesSchema,
   createIncomeSchema,
+  incomeKind,
+  incomeScope,
   updateIncomeSchema,
 } from "../schemas/income.schema.js";
 
@@ -43,15 +45,23 @@ export class IncomeController {
     const ids = auth(req, res);
     if (!ids) return;
     try {
-      const { month, mine } = req.query;
+      const { month, mine, scope, kind } = req.query;
+      // mine=true continua valendo como scope=mine.
+      const parsedScope = incomeScope
+        .optional()
+        .parse(mine === "true" ? "mine" : scope || undefined);
+      const parsedKind = incomeKind.optional().parse(kind || undefined);
       const incomes = await incomeService.list(
         ids.houseId,
+        ids.memberId,
         typeof month === "string" ? month : undefined,
-        mine === "true" ? ids.memberId : undefined,
+        parsedScope,
+        parsedKind,
       );
       return res.status(200).json(incomes);
     } catch (error: any) {
-      return res.status(500).json({ error: error.message });
+      const code = error?.name === "ZodError" ? 400 : 500;
+      return res.status(code).json({ error: error.message });
     }
   }
 

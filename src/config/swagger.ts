@@ -69,6 +69,18 @@ export const swaggerDocument = {
           },
           received: { type: "boolean", example: false },
           billingMonth: { type: "string", example: "2026-11" },
+          isShared: {
+            type: "boolean",
+            example: false,
+            description:
+              "Entrada da casa: qualquer morador altera; extras da casa não entram na renda de ninguém no rateio.",
+          },
+          expectedDate: {
+            type: "string",
+            format: "date-time",
+            nullable: true,
+            description: "Previsão de entrada.",
+          },
         },
       },
       ExpenseInput: {
@@ -160,6 +172,107 @@ export const swaggerDocument = {
           actualCost: { type: "number", example: 0 },
           isPurchased: { type: "boolean", example: false },
           billingMonth: { type: "string", example: "2026-10" },
+          paymentMethod: {
+            type: "string",
+            enum: ["cash", "voucher"],
+            example: "cash",
+            description: "cash = dinheiro; voucher = vale.",
+          },
+        },
+      },
+      ReceivableInput: {
+        type: "object",
+        required: ["debtorName", "title", "originalAmount", "firstDueDate"],
+        properties: {
+          kind: {
+            type: "string",
+            enum: ["personal", "sale"],
+            example: "personal",
+            description: "personal = Quem me deve; sale = venda.",
+          },
+          debtorName: { type: "string", example: "João" },
+          debtorPhone: {
+            type: "string",
+            nullable: true,
+            example: "(11) 98888-7777",
+            description: "10 a 13 dígitos; a máscara é removida.",
+          },
+          title: { type: "string", example: "Empréstimo do mercado" },
+          originalAmount: { type: "number", example: 300 },
+          discount: {
+            type: "number",
+            example: 0,
+            description: "Desconto fixo em R$ (menor que o valor).",
+          },
+          saleDate: { type: "string", format: "date-time", nullable: true },
+          firstDueDate: {
+            type: "string",
+            format: "date-time",
+            description:
+              "Vencimento da 1ª parcela; as demais vencem mês a mês. No PUT só muda sem parcelas pagas.",
+          },
+          installmentTotal: { type: "integer", minimum: 1, maximum: 60, example: 3 },
+          paidInstallments: {
+            type: "integer",
+            minimum: 0,
+            example: 0,
+            description: "Só no POST: quantas das primeiras parcelas já foram pagas.",
+          },
+          paymentMethod: {
+            type: "string",
+            enum: ["pix", "cash", "card", "boleto", "other"],
+            nullable: true,
+          },
+          notes: { type: "string", nullable: true },
+        },
+      },
+      ReceivableInstallment: {
+        type: "object",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          receivableId: { type: "string", format: "uuid" },
+          number: { type: "integer", example: 1 },
+          amount: { type: "string", example: "100.00" },
+          dueDate: { type: "string", format: "date-time" },
+          paidAt: { type: "string", format: "date-time", nullable: true },
+        },
+      },
+      Receivable: {
+        type: "object",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          houseId: { type: "string", format: "uuid" },
+          memberId: { type: "string", format: "uuid" },
+          kind: { type: "string", enum: ["personal", "sale"] },
+          debtorName: { type: "string" },
+          debtorPhone: { type: "string", nullable: true },
+          title: { type: "string" },
+          originalAmount: { type: "string", example: "300.00" },
+          discount: { type: "string", example: "0.00" },
+          amount: {
+            type: "string",
+            example: "300.00",
+            description: "Valor final (original - desconto).",
+          },
+          saleDate: { type: "string", format: "date-time", nullable: true },
+          paymentMethod: { type: "string", nullable: true },
+          notes: { type: "string", nullable: true },
+          createdAt: { type: "string", format: "date-time" },
+          installments: {
+            type: "array",
+            items: { $ref: "#/components/schemas/ReceivableInstallment" },
+          },
+          status: {
+            type: "string",
+            enum: ["open", "partial", "paid", "overdue"],
+            description:
+              "paid = todas pagas; overdue = alguma em aberto vencida; partial = alguma paga; open = nenhuma paga.",
+          },
+          paidCount: { type: "integer", example: 1 },
+          installmentTotal: { type: "integer", example: 3 },
+          receivedAmount: { type: "number", example: 100 },
+          remainingAmount: { type: "number", example: 200 },
+          nextDueDate: { type: "string", format: "date-time", nullable: true },
         },
       },
     },
@@ -281,6 +394,11 @@ export const swaggerDocument = {
                     type: "string",
                     enum: ["light", "dark", "system"],
                     example: "dark",
+                  },
+                  sellerMode: {
+                    type: "boolean",
+                    example: false,
+                    description: "Modo vendedor (libera a aba de vendas).",
                   },
                 },
               },
@@ -711,7 +829,15 @@ export const swaggerDocument = {
         security: [{ bearerAuth: [] }],
         parameters: [
           { name: "month", in: "query", schema: { type: "string", example: "2026-11" } },
-          { name: "mine", in: "query", schema: { type: "boolean" }, description: "true = só as minhas" },
+          {
+            name: "scope",
+            in: "query",
+            schema: { type: "string", enum: ["mine", "house", "all"] },
+            description:
+              "mine = só minhas pessoais; house = entradas da casa; all (padrão) = todas da casa.",
+          },
+          { name: "kind", in: "query", schema: { type: "string", enum: ["salary", "extra", "voucher"] } },
+          { name: "mine", in: "query", schema: { type: "boolean" }, description: "true = scope=mine (legado)" },
         ],
         responses: { 200: { description: "Lista de entradas" } },
       },
@@ -760,7 +886,7 @@ export const swaggerDocument = {
       },
       put: {
         tags: ["Entradas"],
-        summary: "Editar entrada (só quem lançou)",
+        summary: "Editar entrada (pessoal: só quem lançou; da casa: qualquer morador)",
         security: [{ bearerAuth: [] }],
         parameters: [
           { name: "id", in: "path", required: true, schema: { type: "string" } },
@@ -772,7 +898,7 @@ export const swaggerDocument = {
       },
       delete: {
         tags: ["Entradas"],
-        summary: "Excluir entrada (só quem lançou)",
+        summary: "Excluir entrada (pessoal: só quem lançou; da casa: qualquer morador)",
         security: [{ bearerAuth: [] }],
         parameters: [
           { name: "id", in: "path", required: true, schema: { type: "string" } },
@@ -871,6 +997,98 @@ export const swaggerDocument = {
           },
         },
         responses: { 200: { description: "Alternada" } },
+      },
+    },
+    "/api/receivables": {
+      get: {
+        tags: ["A receber"],
+        summary: "Listar meus valores a receber (só do membro logado)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "kind", in: "query", schema: { type: "string", enum: ["personal", "sale"] } },
+          { name: "status", in: "query", schema: { type: "string", enum: ["open", "partial", "paid", "overdue"] } },
+        ],
+        responses: {
+          200: {
+            description: "Lista",
+            content: { "application/json": { schema: { type: "array", items: { $ref: "#/components/schemas/Receivable" } } } },
+          },
+          400: { description: "Filtro inválido" },
+        },
+      },
+      post: {
+        tags: ["A receber"],
+        summary: "Criar valor a receber; gera as parcelas mensais",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: { "application/json": { schema: { $ref: "#/components/schemas/ReceivableInput" } } },
+        },
+        responses: {
+          201: { description: "Criado", content: { "application/json": { schema: { $ref: "#/components/schemas/Receivable" } } } },
+          400: { description: "Dados inválidos" },
+        },
+      },
+    },
+    "/api/receivables/{id}": {
+      get: {
+        tags: ["A receber"],
+        summary: "Buscar valor a receber",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+        responses: {
+          200: { description: "Encontrado", content: { "application/json": { schema: { $ref: "#/components/schemas/Receivable" } } } },
+          404: { description: "Não encontrada" },
+        },
+      },
+      put: {
+        tags: ["A receber"],
+        summary:
+          "Atualizar. Valor, desconto, parcelas e 1º vencimento só mudam sem parcelas pagas (recria as parcelas).",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+        requestBody: {
+          content: { "application/json": { schema: { $ref: "#/components/schemas/ReceivableInput" } } },
+        },
+        responses: {
+          200: { description: "Atualizado", content: { "application/json": { schema: { $ref: "#/components/schemas/Receivable" } } } },
+          400: { description: "Dados inválidos ou já há parcelas pagas" },
+          404: { description: "Não encontrada" },
+        },
+      },
+      delete: {
+        tags: ["A receber"],
+        summary: "Excluir valor a receber",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+        responses: { 200: { description: "Excluído" }, 404: { description: "Não encontrada" } },
+      },
+    },
+    "/api/receivables/{id}/installments/{installmentId}/toggle": {
+      patch: {
+        tags: ["A receber"],
+        summary: "Dar baixa na parcela ou estornar",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string" } },
+          { name: "installmentId", in: "path", required: true, schema: { type: "string" } },
+        ],
+        responses: {
+          200: { description: "Alternada", content: { "application/json": { schema: { $ref: "#/components/schemas/Receivable" } } } },
+          404: { description: "Não encontrada" },
+        },
+      },
+    },
+    "/api/receivables/{id}/pay": {
+      patch: {
+        tags: ["A receber"],
+        summary: "Quitar todas as parcelas em aberto",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+        responses: {
+          200: { description: "Quitado", content: { "application/json": { schema: { $ref: "#/components/schemas/Receivable" } } } },
+          404: { description: "Não encontrada" },
+        },
       },
     },
     "/api/settlement": {

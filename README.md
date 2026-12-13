@@ -28,8 +28,20 @@ Requisitos: Node.js 20+ e um PostgreSQL.
 
 ```bash
 npm install
-npx prisma migrate dev   # ou: npx prisma db push
+npx prisma migrate deploy
 npm run dev
+```
+
+### Migrations
+
+As migrations ficam em `prisma/migrations`. A `0_init` é o banco como ele era quando era criado com `db push`.
+
+- **Banco novo:** `npx prisma migrate deploy` aplica tudo.
+- **Banco que já existia (criado com `db push`):** marque a inicial como aplicada e depois rode as novas:
+
+```bash
+npx prisma migrate resolve --applied 0_init
+npx prisma migrate deploy
 ```
 
 ### Variáveis de ambiente (`.env`)
@@ -59,10 +71,11 @@ Todas as rotas ficam sob `/api` e, exceto cadastro e login, exigem `Authorizatio
 | Recurso | Base | Observação |
 | --- | --- | --- |
 | Moradores | `/api/members` | `POST /register`, `POST /login`, `GET/PUT /me`, `GET /` |
-| Entradas | `/api/incomes` | salário, extra, vale |
+| Entradas | `/api/incomes` | salário, extra, vale; pessoais ou da casa (`scope=mine\|house\|all`) |
 | Contas | `/api/expenses` | compartilhadas ou "só minha" |
 | Dívidas | `/api/debts` | pessoais ou da família |
-| Compras | `/api/supplies` | estimado x real |
+| Compras | `/api/supplies` | estimado x real, pago em dinheiro ou vale |
+| A receber | `/api/receivables` | "Quem me deve" e vendas, com parcelas (só o dono vê) |
 | Fechamento | `/api/settlement` | rateio e saldo do mês |
 
 - Documentação interativa (Swagger): `http://localhost:3333/docs`

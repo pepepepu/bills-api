@@ -7,6 +7,8 @@ export const createSupplySchema = z.object({
   actualCost: z.number().nonnegative().default(0),
   isPurchased: z.boolean().default(false),
   billingMonth: z.string().regex(/^\d{4}-\d{2}$/),
+  /** Pago em dinheiro ou com vale. */
+  paymentMethod: z.enum(["cash", "voucher"]).default("cash"),
 });
 
 export const updateSupplySchema = z.object({
@@ -19,6 +21,7 @@ export const updateSupplySchema = z.object({
     .string()
     .regex(/^\d{4}-\d{2}$/)
     .optional(),
+  paymentMethod: z.enum(["cash", "voucher"]).optional(),
 });
 
 export type CreateSupplyInput = z.infer<typeof createSupplySchema>;

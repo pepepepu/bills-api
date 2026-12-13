@@ -46,9 +46,10 @@ export class SettlementService {
     });
 
     // Entradas extras do mês somam na renda de cada membro (contribuição).
+    // Extras da casa (isShared) não são de ninguém e ficam de fora.
     const extras = await prisma.income.groupBy({
       by: ["memberId"],
-      where: { houseId, billingMonth, kind: "extra" },
+      where: { houseId, billingMonth, kind: "extra", isShared: false },
       _sum: { amount: true },
     });
     const extraByMember = new Map(

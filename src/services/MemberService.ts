@@ -21,6 +21,7 @@ const memberSelect = {
   notifyDaysBefore: true,
   notifyOverdue: true,
   themePreference: true,
+  sellerMode: true,
   role: true,
   createdAt: true,
 } as const;
@@ -171,6 +172,9 @@ export class MemberService {
           : {}),
         ...(data.themePreference !== undefined
           ? { themePreference: data.themePreference }
+          : {}),
+        ...(data.sellerMode !== undefined
+          ? { sellerMode: data.sellerMode }
           : {}),
       },
       select: memberSelect,

@@ -15,6 +15,7 @@ export class SupplyService {
         actualCost: data.actualCost,
         isPurchased: data.isPurchased,
         billingMonth: data.billingMonth,
+        paymentMethod: data.paymentMethod,
       },
     });
   }
@@ -67,6 +68,9 @@ export class SupplyService {
           : {}),
         ...(data.billingMonth !== undefined
           ? { billingMonth: data.billingMonth }
+          : {}),
+        ...(data.paymentMethod !== undefined
+          ? { paymentMethod: data.paymentMethod }
           : {}),
       },
     });
