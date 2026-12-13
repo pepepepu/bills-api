@@ -38,6 +38,7 @@ export class IncomeService {
   /**
    * Entradas da casa no mês.
    * scope "mine": só as pessoais do membro · "house": só as da casa ·
+   * "available": as pessoais do membro + as da casa (cálculos do saldo) ·
    * "all" (padrão): todas da casa (a tela de Compras soma os vales de todos).
    */
   async list(
@@ -53,6 +54,9 @@ export class IncomeService {
         ...(billingMonth ? { billingMonth } : {}),
         ...(scope === "mine" ? { memberId, isShared: false } : {}),
         ...(scope === "house" ? { isShared: true } : {}),
+        ...(scope === "available"
+          ? { OR: [{ memberId, isShared: false }, { isShared: true }] }
+          : {}),
         ...(kind ? { kind } : {}),
       },
       include,

@@ -832,9 +832,9 @@ export const swaggerDocument = {
           {
             name: "scope",
             in: "query",
-            schema: { type: "string", enum: ["mine", "house", "all"] },
+            schema: { type: "string", enum: ["mine", "house", "available", "all"] },
             description:
-              "mine = só minhas pessoais; house = entradas da casa; all (padrão) = todas da casa.",
+              "mine = só minhas pessoais; house = entradas da casa; available = minhas pessoais + as da casa (usado no saldo); all (padrão) = todas da casa.",
           },
           { name: "kind", in: "query", schema: { type: "string", enum: ["salary", "extra", "voucher"] } },
           { name: "mine", in: "query", schema: { type: "boolean" }, description: "true = scope=mine (legado)" },

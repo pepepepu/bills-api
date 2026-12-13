@@ -27,8 +27,11 @@ export const updateIncomeSchema = z.object({
   expectedDate: z.string().datetime().optional().nullable(),
 });
 
-/** mine: só minhas pessoais · house: entradas da casa · all: tudo da casa */
-export const incomeScope = z.enum(["mine", "house", "all"]);
+/**
+ * mine: só minhas pessoais · house: entradas da casa ·
+ * available: minhas pessoais + da casa · all: tudo da casa
+ */
+export const incomeScope = z.enum(["mine", "house", "available", "all"]);
 
 export const copyIncomesSchema = z.object({
   fromMonth: month,

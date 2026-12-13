@@ -71,7 +71,7 @@ Todas as rotas ficam sob `/api` e, exceto cadastro e login, exigem `Authorizatio
 | Recurso | Base | Observação |
 | --- | --- | --- |
 | Moradores | `/api/members` | `POST /register`, `POST /login`, `GET/PUT /me`, `GET /` |
-| Entradas | `/api/incomes` | salário, extra, vale; pessoais ou da casa (`scope=mine\|house\|all`) |
+| Entradas | `/api/incomes` | salário, extra, vale; pessoais ou da casa (`scope=mine\|house\|available\|all`) |
 | Contas | `/api/expenses` | compartilhadas ou "só minha" |
 | Dívidas | `/api/debts` | pessoais ou da família |
 | Compras | `/api/supplies` | estimado x real, pago em dinheiro ou vale |
