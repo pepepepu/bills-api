@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { creditCardIdField } from "./creditCard.schema.js";
 
 const month = z.string().regex(/^\d{4}-\d{2}$/);
 
@@ -34,6 +35,7 @@ export const createSubscriptionSchema = z
   .object({
     ...fields,
     splitCount: fields.splitCount.default(1),
+    creditCardId: creditCardIdField,
   })
   .superRefine(checkPeriod);
 
@@ -46,6 +48,7 @@ export const updateSubscriptionSchema = z
     billingDay: fields.billingDay.optional(),
     startMonth: fields.startMonth.optional(),
     endMonth: fields.endMonth,
+    creditCardId: creditCardIdField,
   })
   .superRefine(checkPeriod);
 

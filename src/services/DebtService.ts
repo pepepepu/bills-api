@@ -1,10 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { prisma } from "../lib/prisma.js";
+import {
+  creditCardSummarySelect,
+  resolveCreditCardId,
+} from "./CreditCardService.js";
 import { CreateDebtInput, UpdateDebtInput } from "../schemas/debt.schema.js";
 import { shiftDate, shiftMonth } from "../utils/month.js";
 
 const include = {
   debtorMember: { select: { id: true, name: true } },
+  creditCard: { select: creditCardSummarySelect },
 } as const;
 
 /**
@@ -22,6 +27,11 @@ export class DebtService {
    * janeiro), todas no mesmo grupo. Retorna a parcela do mês informado.
    */
   async create(houseId: string, memberId: string, data: CreateDebtInput) {
+    const creditCardId = await resolveCreditCardId(
+      houseId,
+      memberId,
+      data.creditCardId,
+    );
     const base = {
       houseId,
       // Dívida pessoal é sempre de quem lançou.
@@ -31,6 +41,7 @@ export class DebtService {
       type: data.type,
       creditorName: data.creditorName || null,
       creditorPixKey: data.creditorPixKey || null,
+      creditCardId: creditCardId ?? null,
     };
     const dueDate = data.dueDate ? new Date(data.dueDate) : null;
     const n = data.installmentNumber ?? null;
@@ -118,6 +129,12 @@ export class DebtService {
       nextType === "individual"
         ? (current.type === "individual" && current.debtorMemberId) || memberId
         : null;
+    const creditCardId = await resolveCreditCardId(
+      houseId,
+      memberId,
+      data.creditCardId,
+      current.creditCardId,
+    );
 
     const shared = {
       debtorMemberId,
@@ -130,6 +147,7 @@ export class DebtService {
       ...(data.creditorPixKey !== undefined
         ? { creditorPixKey: data.creditorPixKey || null }
         : {}),
+      ...(creditCardId !== undefined ? { creditCardId } : {}),
     };
 
     const [updated] = await prisma.$transaction([
@@ -212,6 +230,7 @@ export class DebtService {
           installmentGroupId: originalDebt.installmentGroupId,
           creditorName: originalDebt.creditorName,
           creditorPixKey: originalDebt.creditorPixKey,
+          creditCardId: originalDebt.creditCardId,
         },
         include,
       }),

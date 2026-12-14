@@ -83,6 +83,32 @@ export const swaggerDocument = {
           },
         },
       },
+      CreditCardInput: {
+        type: "object",
+        required: ["bank", "limit", "closingDay", "dueDay"],
+        properties: {
+          bank: {
+            type: "string",
+            enum: ["nubank", "mercado_pago", "picpay", "inter", "meliuz", "caixa", "banco_do_brasil", "bradesco", "itau", "santander", "c6", "neon", "pagbank", "will", "btg", "xp", "outro"],
+            example: "nubank",
+          },
+          limit: { type: "number", example: 5000 },
+          initialUsedLimit: { type: "number", example: 0 },
+          closingDay: { type: "integer", minimum: 1, maximum: 31, example: 3 },
+          dueDay: { type: "integer", minimum: 1, maximum: 31, example: 10 },
+        },
+      },
+      CreditCardPaymentInput: {
+        type: "object",
+        required: ["amount", "month", "year"],
+        properties: {
+          amount: { type: "number", example: 200 },
+          month: { type: "integer", minimum: 1, maximum: 12, example: 12 },
+          year: { type: "integer", example: 2026 },
+          paidAt: { type: "string", format: "date-time" },
+          note: { type: "string", example: "Pagamento parcial" },
+        },
+      },
       ExpenseInput: {
         type: "object",
         required: ["title", "amount", "frequency", "billingMonth"],
@@ -103,6 +129,7 @@ export const swaggerDocument = {
             example: "pending",
           },
           billingMonth: { type: "string", example: "2026-10" },
+          creditCardId: { type: "string", format: "uuid", nullable: true },
         },
       },
       DebtInput: {
@@ -133,6 +160,7 @@ export const swaggerDocument = {
           installmentTotal: { type: "integer", example: 4 },
           creditorName: { type: "string", example: "Nome de quem recebe" },
           creditorPixKey: { type: "string", example: "chave@pix.com" },
+          creditCardId: { type: "string", format: "uuid", nullable: true },
         },
       },
       SubscriptionInput: {
@@ -160,6 +188,7 @@ export const swaggerDocument = {
             nullable: true,
             description: "Último mês cobrado (prazo). Nulo = sem prazo.",
           },
+          creditCardId: { type: "string", format: "uuid", nullable: true },
         },
       },
       SupplyInput: {
@@ -1089,6 +1118,83 @@ export const swaggerDocument = {
           200: { description: "Quitado", content: { "application/json": { schema: { $ref: "#/components/schemas/Receivable" } } } },
           404: { description: "Não encontrada" },
         },
+      },
+    },
+    "/api/credit-cards": {
+      get: {
+        tags: ["Cartões de Crédito"],
+        summary: "Listar cartões com limite, fatura e pagamentos do mês",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "month", in: "query", schema: { type: "string", example: "12" } },
+          { name: "year", in: "query", schema: { type: "integer", example: 2026 } },
+        ],
+        responses: { 200: { description: "Lista de cartões" }, 401: { description: "Não autorizado" } },
+      },
+      post: {
+        tags: ["Cartões de Crédito"],
+        summary: "Cadastrar cartão",
+        security: [{ bearerAuth: [] }],
+        requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/CreditCardInput" } } } },
+        responses: { 201: { description: "Cartão criado" }, 400: { description: "Dados inválidos" } },
+      },
+    },
+    "/api/credit-cards/summary": {
+      get: {
+        tags: ["Cartões de Crédito"],
+        summary: "Consolidado de cartões do mês, agenda de faturas e itens vinculados",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "month", in: "query", schema: { type: "string", example: "12" } },
+          { name: "year", in: "query", schema: { type: "integer", example: 2026 } },
+        ],
+        responses: { 200: { description: "Consolidado" } },
+      },
+    },
+    "/api/credit-cards/{id}": {
+      get: {
+        tags: ["Cartões de Crédito"],
+        summary: "Detalhe do cartão no mês",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }, ...[
+          { name: "month", in: "query", schema: { type: "string", example: "12" } },
+          { name: "year", in: "query", schema: { type: "integer", example: 2026 } },
+        ]],
+        responses: { 200: { description: "Cartão" }, 404: { description: "Não encontrado" } },
+      },
+      put: {
+        tags: ["Cartões de Crédito"],
+        summary: "Editar cartão (também aceita PATCH)",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+        requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/CreditCardInput" } } } },
+        responses: { 200: { description: "Cartão atualizado" }, 404: { description: "Não encontrado" } },
+      },
+      delete: {
+        tags: ["Cartões de Crédito"],
+        summary: "Excluir cartão e desvincular contas, dívidas e assinaturas",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+        responses: { 200: { description: "Excluído" }, 404: { description: "Não encontrado" } },
+      },
+    },
+    "/api/credit-cards/{id}/payments": {
+      post: {
+        tags: ["Cartões de Crédito"],
+        summary: "Registrar pagamento total ou parcial da fatura",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+        requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/CreditCardPaymentInput" } } } },
+        responses: { 201: { description: "Pagamento registrado" }, 404: { description: "Não encontrado" } },
+      },
+    },
+    "/api/credit-cards/{id}/payments/{paymentId}": {
+      delete: {
+        tags: ["Cartões de Crédito"],
+        summary: "Estornar pagamento",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }, { name: "paymentId", in: "path", required: true, schema: { type: "string" } }],
+        responses: { 200: { description: "Pagamento estornado" }, 404: { description: "Não encontrado" } },
       },
     },
     "/api/settlement": {

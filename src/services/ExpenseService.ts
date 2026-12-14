@@ -1,5 +1,9 @@
 import { prisma } from "../lib/prisma.js";
 import {
+  creditCardSummarySelect,
+  resolveCreditCardId,
+} from "./CreditCardService.js";
+import {
   CreateExpenseInput,
   UpdateExpenseInput,
 } from "../schemas/expense.schema.js";
@@ -7,6 +11,7 @@ import {
 const include = {
   paidByMember: { select: { id: true, name: true } },
   ownerMember: { select: { id: true, name: true } },
+  creditCard: { select: creditCardSummarySelect },
 } as const;
 
 /**
@@ -34,6 +39,11 @@ async function assertHouseMember(houseId: string, id?: string | null) {
 export class ExpenseService {
   async create(houseId: string, memberId: string, data: CreateExpenseInput) {
     await assertHouseMember(houseId, data.paidByMemberId);
+    const creditCardId = await resolveCreditCardId(
+      houseId,
+      memberId,
+      data.creditCardId,
+    );
     let finalStatus = data.status;
     if (data.paidByMemberId && data.status === "pending") {
       finalStatus = "paid_by_member";
@@ -51,6 +61,7 @@ export class ExpenseService {
         paidByMemberId: data.paidByMemberId || null,
         status: finalStatus,
         billingMonth: data.billingMonth,
+        creditCardId: creditCardId ?? null,
       },
       include,
     });
@@ -101,6 +112,12 @@ export class ExpenseService {
   ) {
     const current = await this.getById(houseId, memberId, id);
     await assertHouseMember(houseId, data.paidByMemberId);
+    const creditCardId = await resolveCreditCardId(
+      houseId,
+      memberId,
+      data.creditCardId,
+      current.creditCardId,
+    );
 
     return prisma.expense.update({
       where: { id },
@@ -121,6 +138,7 @@ export class ExpenseService {
         ...(data.billingMonth !== undefined
           ? { billingMonth: data.billingMonth }
           : {}),
+        ...(creditCardId !== undefined ? { creditCardId } : {}),
       },
       include,
     });

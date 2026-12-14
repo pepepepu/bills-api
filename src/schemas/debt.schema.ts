@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { creditCardIdField } from "./creditCard.schema.js";
 
 const month = z.string().regex(/^\d{4}-\d{2}$/);
 
@@ -47,6 +48,7 @@ export const createDebtSchema = z
     dueDate: z.string().datetime().optional().nullable(),
     ...installmentFields,
     ...creditorFields,
+    creditCardId: creditCardIdField,
   })
   .superRefine(checkInstallments);
 
@@ -60,6 +62,7 @@ export const updateDebtSchema = z
     targetMonth: month.optional(),
     dueDate: z.string().datetime().optional().nullable(),
     ...creditorFields,
+    creditCardId: creditCardIdField,
   });
 
 export const rolloverDebtSchema = z.object({

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { creditCardIdField } from "./creditCard.schema.js";
 
 export const createExpenseSchema = z.object({
   title: z.string().trim().min(2).max(120),
@@ -11,6 +12,7 @@ export const createExpenseSchema = z.object({
     .enum(["pending", "paid_by_pool", "paid_by_member"])
     .default("pending"),
   billingMonth: z.string().regex(/^\d{4}-\d{2}$/),
+  creditCardId: creditCardIdField,
 });
 
 export const updateExpenseSchema = z.object({
@@ -25,6 +27,7 @@ export const updateExpenseSchema = z.object({
     .string()
     .regex(/^\d{4}-\d{2}$/)
     .optional(),
+  creditCardId: creditCardIdField,
 });
 
 export type CreateExpenseInput = z.infer<typeof createExpenseSchema>;

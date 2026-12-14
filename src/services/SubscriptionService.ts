@@ -1,5 +1,9 @@
 import { prisma } from "../lib/prisma.js";
 import {
+  creditCardSummarySelect,
+  resolveCreditCardId,
+} from "./CreditCardService.js";
+import {
   CreateSubscriptionInput,
   UpdateSubscriptionInput,
 } from "../schemas/subscription.schema.js";
@@ -7,6 +11,7 @@ import { dateInCycle, shiftMonth } from "../utils/month.js";
 
 const include = {
   ownerMember: { select: { id: true, name: true } },
+  creditCard: { select: creditCardSummarySelect },
 } as const;
 
 /**
@@ -50,6 +55,11 @@ const forMonth = (
 
 export class SubscriptionService {
   async create(houseId: string, memberId: string, data: CreateSubscriptionInput) {
+    const creditCardId = await resolveCreditCardId(
+      houseId,
+      memberId,
+      data.creditCardId,
+    );
     return prisma.subscription.create({
       data: {
         houseId,
@@ -61,6 +71,7 @@ export class SubscriptionService {
         billingDay: data.billingDay,
         startMonth: data.startMonth,
         endMonth: data.endMonth ?? null,
+        creditCardId: creditCardId ?? null,
       },
       include,
     });
@@ -129,6 +140,12 @@ export class SubscriptionService {
     if (endMonth && endMonth < startMonth) {
       throw new Error("O prazo não pode ser antes do primeiro mês.");
     }
+    const creditCardId = await resolveCreditCardId(
+      houseId,
+      memberId,
+      data.creditCardId,
+      current.creditCardId,
+    );
 
     return prisma.subscription.update({
       where: { id },
@@ -144,6 +161,7 @@ export class SubscriptionService {
           : {}),
         startMonth,
         endMonth: endMonth ?? null,
+        ...(creditCardId !== undefined ? { creditCardId } : {}),
       },
       include,
     });
