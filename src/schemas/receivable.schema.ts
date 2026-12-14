@@ -24,10 +24,10 @@ const date = z.string().datetime();
 export const createReceivableSchema = z
   .object({
     kind: receivableKind.default("personal"),
-    debtorName: z.string().trim().min(1),
+    debtorName: z.string().trim().min(1).max(120),
     debtorPhone: phone.optional().nullable(),
     /** Motivo ou produto. */
-    title: z.string().trim().min(1),
+    title: z.string().trim().min(1).max(120),
     originalAmount: z.number().positive(),
     /** Desconto fixo em R$. */
     discount: z.number().nonnegative().default(0),
@@ -38,7 +38,7 @@ export const createReceivableSchema = z
     /** Quantas parcelas já foram pagas (as primeiras). */
     paidInstallments: z.number().int().min(0).default(0),
     paymentMethod: receivablePaymentMethod.optional().nullable(),
-    notes: z.string().trim().optional().nullable(),
+    notes: z.string().trim().max(500).optional().nullable(),
   })
   .refine((d) => d.discount < d.originalAmount, {
     message: "O desconto deve ser menor que o valor.",
@@ -51,16 +51,16 @@ export const createReceivableSchema = z
 
 export const updateReceivableSchema = z.object({
   kind: receivableKind.optional(),
-  debtorName: z.string().trim().min(1).optional(),
+  debtorName: z.string().trim().min(1).max(120).optional(),
   debtorPhone: phone.optional().nullable(),
-  title: z.string().trim().min(1).optional(),
+  title: z.string().trim().min(1).max(120).optional(),
   originalAmount: z.number().positive().optional(),
   discount: z.number().nonnegative().optional(),
   saleDate: date.optional().nullable(),
   firstDueDate: date.optional(),
   installmentTotal: z.number().int().min(1).max(60).optional(),
   paymentMethod: receivablePaymentMethod.optional().nullable(),
-  notes: z.string().trim().optional().nullable(),
+  notes: z.string().trim().max(500).optional().nullable(),
 });
 
 export type CreateReceivableInput = z.infer<typeof createReceivableSchema>;

@@ -1,4 +1,5 @@
 import { Request, Response } from "express";
+import { sendError } from "../utils/sendError.js";
 import { env } from "../config/env.js";
 import { NotificationService } from "../services/NotificationService.js";
 
@@ -14,7 +15,7 @@ export class NotificationController {
       const result = await notificationService.runDueReminders();
       return res.status(200).json(result);
     } catch (error: any) {
-      return res.status(500).json({ error: error.message });
+      return sendError(res, error, 500);
     }
   }
 
@@ -25,7 +26,7 @@ export class NotificationController {
       const result = await notificationService.sendTest(memberId);
       return res.status(200).json(result);
     } catch (error: any) {
-      return res.status(400).json({ error: error.message });
+      return sendError(res, error, 400);
     }
   }
 }

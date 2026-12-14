@@ -34,7 +34,9 @@ export function ensureAuthenticated(
   }
 
   try {
-    const decoded = jwt.verify(token, env.JWT_SECRET) as TokenPayload;
+    const decoded = jwt.verify(token, env.JWT_SECRET, {
+      algorithms: ["HS256"],
+    }) as TokenPayload;
     req.user = decoded;
     return next();
   } catch {

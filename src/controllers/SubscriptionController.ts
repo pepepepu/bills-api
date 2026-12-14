@@ -1,4 +1,5 @@
 import { Request, Response } from "express";
+import { sendError } from "../utils/sendError.js";
 import { SubscriptionService } from "../services/SubscriptionService.js";
 import {
   createSubscriptionSchema,
@@ -34,7 +35,7 @@ export class SubscriptionController {
       );
       return res.status(201).json(subscription);
     } catch (error: any) {
-      return res.status(400).json({ error: error.message });
+      return sendError(res, error, 400);
     }
   }
 
@@ -50,7 +51,7 @@ export class SubscriptionController {
       );
       return res.status(200).json(items);
     } catch (error: any) {
-      return res.status(500).json({ error: error.message });
+      return sendError(res, error, 500);
     }
   }
 
@@ -65,7 +66,7 @@ export class SubscriptionController {
       );
       return res.status(200).json(subscription);
     } catch (error: any) {
-      return res.status(404).json({ error: error.message });
+      return sendError(res, error, 404);
     }
   }
 
@@ -82,7 +83,7 @@ export class SubscriptionController {
       );
       return res.status(200).json(updated);
     } catch (error: any) {
-      return res.status(400).json({ error: error.message });
+      return sendError(res, error, 400);
     }
   }
 
@@ -99,7 +100,7 @@ export class SubscriptionController {
       );
       return res.status(200).json(result);
     } catch (error: any) {
-      return res.status(400).json({ error: error.message });
+      return sendError(res, error, 400);
     }
   }
 
@@ -116,7 +117,7 @@ export class SubscriptionController {
       );
       return res.status(200).json(result);
     } catch (error: any) {
-      return res.status(400).json({ error: error.message });
+      return sendError(res, error, 400);
     }
   }
 }

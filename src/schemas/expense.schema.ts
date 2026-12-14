@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const createExpenseSchema = z.object({
-  title: z.string().min(2),
+  title: z.string().trim().min(2).max(120),
   amount: z.number().positive(),
   frequency: z.enum(["monthly", "weekly", "daily"]),
   dueDate: z.string().datetime().optional().nullable(),
@@ -14,7 +14,7 @@ export const createExpenseSchema = z.object({
 });
 
 export const updateExpenseSchema = z.object({
-  title: z.string().min(2).optional(),
+  title: z.string().trim().min(2).max(120).optional(),
   amount: z.number().positive().optional(),
   frequency: z.enum(["monthly", "weekly", "daily"]).optional(),
   dueDate: z.string().datetime().optional().nullable(),

@@ -32,14 +32,14 @@ export const swaggerDocument = {
             format: "email",
             example: "morador@email.com",
           },
-          password: { type: "string", minLength: 6, example: "123456" },
+          password: {
+            type: "string",
+            minLength: 8,
+            maxLength: 72,
+            example: "senha-forte-123",
+          },
           monthlyIncome: { type: "number", example: 3500 },
           pixKey: { type: "string", example: "morador@pix.com" },
-          role: {
-            type: "string",
-            enum: ["admin", "resident"],
-            example: "admin",
-          },
         },
       },
       LoginInput: {

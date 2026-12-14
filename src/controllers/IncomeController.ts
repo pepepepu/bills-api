@@ -1,4 +1,5 @@
 import { Request, Response } from "express";
+import { sendError } from "../utils/sendError.js";
 import { IncomeService } from "../services/IncomeService.js";
 import {
   copyIncomesSchema,
@@ -37,7 +38,7 @@ export class IncomeController {
       const income = await incomeService.create(ids.houseId, ids.memberId, data);
       return res.status(201).json(income);
     } catch (error: any) {
-      return res.status(400).json({ error: error.message });
+      return sendError(res, error, 400);
     }
   }
 
@@ -61,7 +62,7 @@ export class IncomeController {
       return res.status(200).json(incomes);
     } catch (error: any) {
       const code = error?.name === "ZodError" ? 400 : 500;
-      return res.status(code).json({ error: error.message });
+      return sendError(res, error, code);
     }
   }
 
@@ -72,7 +73,7 @@ export class IncomeController {
       const income = await incomeService.getById(ids.houseId, req.params.id);
       return res.status(200).json(income);
     } catch (error: any) {
-      return res.status(404).json({ error: error.message });
+      return sendError(res, error, 404);
     }
   }
 
@@ -89,7 +90,7 @@ export class IncomeController {
       );
       return res.status(200).json(updated);
     } catch (error: any) {
-      return res.status(status(error)).json({ error: error.message });
+      return sendError(res, error, status(error));
     }
   }
 
@@ -104,7 +105,7 @@ export class IncomeController {
       );
       return res.status(200).json(updated);
     } catch (error: any) {
-      return res.status(status(error)).json({ error: error.message });
+      return sendError(res, error, status(error));
     }
   }
 
@@ -121,7 +122,7 @@ export class IncomeController {
       );
       return res.status(201).json(result);
     } catch (error: any) {
-      return res.status(400).json({ error: error.message });
+      return sendError(res, error, 400);
     }
   }
 
@@ -136,7 +137,7 @@ export class IncomeController {
       );
       return res.status(200).json(result);
     } catch (error: any) {
-      return res.status(status(error)).json({ error: error.message });
+      return sendError(res, error, status(error));
     }
   }
 }

@@ -1,4 +1,5 @@
 import { Request, Response } from "express";
+import { sendError } from "../utils/sendError.js";
 import { MemberService } from "../services/MemberService.js";
 import {
   registerMemberSchema,
@@ -15,7 +16,7 @@ export class MemberController {
       const result = await memberService.register(parsedBody);
       return res.status(201).json(result);
     } catch (error: any) {
-      return res.status(400).json({ error: error.message });
+      return sendError(res, error, 400);
     }
   }
 
@@ -25,7 +26,7 @@ export class MemberController {
       const result = await memberService.login(parsedBody);
       return res.status(200).json(result);
     } catch (error: any) {
-      return res.status(401).json({ error: error.message });
+      return sendError(res, error, 401);
     }
   }
 
@@ -42,7 +43,7 @@ export class MemberController {
       const members = await memberService.listByHouse(houseId);
       return res.status(200).json(members);
     } catch (error: any) {
-      return res.status(500).json({ error: error.message });
+      return sendError(res, error, 500);
     }
   }
 
@@ -60,7 +61,7 @@ export class MemberController {
       const member = await memberService.updateMe(memberId, data);
       return res.status(200).json(member);
     } catch (error: any) {
-      return res.status(400).json({ error: error.message });
+      return sendError(res, error, 400);
     }
   }
 }

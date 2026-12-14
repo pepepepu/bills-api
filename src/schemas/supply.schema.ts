@@ -1,8 +1,8 @@
 import { z } from "zod";
 
 export const createSupplySchema = z.object({
-  itemName: z.string().min(1),
-  category: z.string().min(1),
+  itemName: z.string().trim().min(1).max(80),
+  category: z.string().trim().min(1).max(40),
   estimatedCost: z.number().nonnegative().default(0),
   actualCost: z.number().nonnegative().default(0),
   isPurchased: z.boolean().default(false),
@@ -12,8 +12,8 @@ export const createSupplySchema = z.object({
 });
 
 export const updateSupplySchema = z.object({
-  itemName: z.string().min(1).optional(),
-  category: z.string().min(1).optional(),
+  itemName: z.string().trim().min(1).max(80).optional(),
+  category: z.string().trim().min(1).max(40).optional(),
   estimatedCost: z.number().nonnegative().optional(),
   actualCost: z.number().nonnegative().optional(),
   isPurchased: z.boolean().optional(),

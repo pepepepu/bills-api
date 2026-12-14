@@ -1,4 +1,5 @@
 import { Request, Response } from "express";
+import { sendError } from "../utils/sendError.js";
 import { SettlementService } from "../services/SettlementService.js";
 
 const settlementService = new SettlementService();
@@ -23,7 +24,7 @@ export class SettlementController {
       const report = await settlementService.getMonthlyReport(houseId, month);
       return res.status(200).json(report);
     } catch (error: any) {
-      return res.status(500).json({ error: error.message });
+      return sendError(res, error, 500);
     }
   }
 }

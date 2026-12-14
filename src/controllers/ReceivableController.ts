@@ -1,4 +1,5 @@
 import { Request, Response } from "express";
+import { sendError } from "../utils/sendError.js";
 import { ReceivableService } from "../services/ReceivableService.js";
 import {
   createReceivableSchema,
@@ -38,7 +39,7 @@ export class ReceivableController {
       );
       return res.status(200).json(items);
     } catch (error: any) {
-      return res.status(status(error)).json({ error: error.message });
+      return sendError(res, error, status(error));
     }
   }
 
@@ -53,7 +54,7 @@ export class ReceivableController {
       );
       return res.status(200).json(item);
     } catch (error: any) {
-      return res.status(status(error)).json({ error: error.message });
+      return sendError(res, error, status(error));
     }
   }
 
@@ -65,7 +66,7 @@ export class ReceivableController {
       const item = await receivableService.create(ids.houseId, ids.memberId, data);
       return res.status(201).json(item);
     } catch (error: any) {
-      return res.status(400).json({ error: error.message });
+      return sendError(res, error, 400);
     }
   }
 
@@ -82,7 +83,7 @@ export class ReceivableController {
       );
       return res.status(200).json(item);
     } catch (error: any) {
-      return res.status(status(error)).json({ error: error.message });
+      return sendError(res, error, status(error));
     }
   }
 
@@ -101,7 +102,7 @@ export class ReceivableController {
       );
       return res.status(200).json(item);
     } catch (error: any) {
-      return res.status(status(error)).json({ error: error.message });
+      return sendError(res, error, status(error));
     }
   }
 
@@ -116,7 +117,7 @@ export class ReceivableController {
       );
       return res.status(200).json(item);
     } catch (error: any) {
-      return res.status(status(error)).json({ error: error.message });
+      return sendError(res, error, status(error));
     }
   }
 
@@ -131,7 +132,7 @@ export class ReceivableController {
       );
       return res.status(200).json(result);
     } catch (error: any) {
-      return res.status(status(error)).json({ error: error.message });
+      return sendError(res, error, status(error));
     }
   }
 }

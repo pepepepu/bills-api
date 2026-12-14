@@ -1,100 +1,70 @@
-# Bills API
+<p align="center">
+  <img src="docs/banner.png" alt="As contas? Deixa com o bills." width="100%" />
+</p>
 
-API do **Bills**, o app que organiza as finanças da casa: entradas, contas, dívidas, compras e o rateio entre moradores. O front-end está em [`bills-web`](../bills-web).
+<h1 align="center">bills. API</h1>
 
-## O que ela faz
+<p align="center">
+  <strong>As contas? Deixa com o bills.</strong><br />
+  <sub>O motor por trás do bills: faz o rateio da casa, guarda as contas de cada mês e avisa antes do vencimento.</sub>
+</p>
 
-- Cadastro e login de moradores com JWT. No cadastro, a pessoa cria uma casa nova ou entra numa existente pelo código da casa.
-- CRUD de **entradas** (salário, extra, vale), **contas**, **dívidas** e **compras**, sempre filtrados por mês (`billingMonth` / `targetMonth`, no formato `AAAA-MM`).
-- **Fechamento do mês** (`/settlement`): calcula quanto cada morador deveria pagar das contas compartilhadas e quanto realmente pagou.
+<p align="center">
+  <img alt="Node.js" src="https://img.shields.io/badge/Node.js-20+-363636?style=flat-square&logo=nodedotjs&logoColor=5FA04E" />
+  <img alt="Express 5" src="https://img.shields.io/badge/Express-5-363636?style=flat-square&logo=express&logoColor=white" />
+  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-6-363636?style=flat-square&logo=typescript&logoColor=3178C6" />
+  <img alt="Prisma" src="https://img.shields.io/badge/Prisma-6-363636?style=flat-square&logo=prisma&logoColor=white" />
+  <img alt="PostgreSQL" src="https://img.shields.io/badge/PostgreSQL-Neon-363636?style=flat-square&logo=postgresql&logoColor=4169E1" />
+  <img alt="Zod" src="https://img.shields.io/badge/Zod-4-363636?style=flat-square&logo=zod&logoColor=3E67B1" />
+</p>
 
-### Como o rateio funciona
+---
 
-1. A renda de cada morador no mês é a **renda fixa** do cadastro mais as **entradas do tipo `extra`** daquele mês.
+Esta é a API do **bills**, o app que organiza as finanças de uma casa. A interface está em [bills-web](https://github.com/pepepepu/bills-web).
+
+## O que ela cuida
+
+- **Casas e moradores**: quem cria a casa vira o responsável e os outros entram com um código.
+- **O mês inteiro**: entradas, contas, dívidas, assinaturas e compras, sempre organizadas por mês.
+- **A receber**: "quem me deve" e vendas parceladas, visíveis só para quem lançou.
+- **Fechamento do mês**: quanto cada um deveria pagar, quanto pagou e quem acerta com quem.
+- **Lembretes**: um agendador diário manda e-mail antes do vencimento e quando algo atrasa.
+
+## A conta que a planilha errava
+
+O coração do bills é o rateio proporcional à renda:
+
+1. A renda de cada morador no mês é a **renda fixa** mais os **extras** daquele mês.
 2. A fatia de cada um é `renda da pessoa / renda total da casa`.
-3. Essa fatia é aplicada ao total das **contas compartilhadas** (contas "só minha" ficam de fora).
-4. Do valor esperado se descontam os pagamentos que a pessoa fez direto e se somam as dívidas individuais.
-5. O resultado define o status: `DEBTOR` (deve à casa), `CREDITOR` (a receber) ou `SETTLED` (em dia).
+3. Essa fatia é aplicada às **contas compartilhadas**. O que é "só meu" fica de fora.
+4. Do valor esperado saem os pagamentos que a pessoa já fez e entram as dívidas individuais.
+5. O resultado vira o status de cada um: **deve à casa**, **a receber** ou **em dia**.
 
-A lógica está em [`src/utils/calculateProportions.ts`](src/utils/calculateProportions.ts).
+## Segurança
 
-## Stack
-
-Node.js, Express 5, TypeScript, Prisma (PostgreSQL), Zod, JWT, bcrypt e Swagger.
-
-## Rodando localmente
-
-Requisitos: Node.js 20+ e um PostgreSQL.
-
-```bash
-npm install
-npx prisma migrate deploy
-npm run dev
-```
-
-### Migrations
-
-As migrations ficam em `prisma/migrations`. A `0_init` é o banco como ele era quando era criado com `db push`.
-
-- **Banco novo:** `npx prisma migrate deploy` aplica tudo.
-- **Banco que já existia (criado com `db push`):** marque a inicial como aplicada e depois rode as novas:
-
-```bash
-npx prisma migrate resolve --applied 0_init
-npx prisma migrate deploy
-```
-
-### Variáveis de ambiente (`.env`)
-
-```env
-PORT=3333
-DATABASE_URL=postgresql://user:senha@localhost:5432/bills
-DIRECT_URL=postgresql://user:senha@localhost:5432/bills
-JWT_SECRET=um-segredo-com-pelo-menos-10-caracteres
-NODE_ENV=development
-```
-
-`DIRECT_URL` é usada pelo Prisma para migrações quando o banco fica atrás de um pooler (Supabase, Neon etc.). Localmente pode ser igual à `DATABASE_URL`.
-
-### Scripts
-
-| Comando | O que faz |
+| Proteção | Como |
 | --- | --- |
-| `npm run dev` | Servidor com recarga automática (tsx) |
-| `npm run build` | Gera o Prisma Client e compila para `dist/` |
-| `npm start` | Roda o build |
+| Sessão curta | JWT HS256 com validade de **3 horas** |
+| Senhas | bcrypt, mínimo de 8 caracteres |
+| Força bruta | Limite de tentativas de login e cadastro por IP |
+| Headers e CORS | `helmet` e só o front oficial pode chamar a API |
+| Validação | Zod em toda entrada, com limite de tamanho nos textos |
+| Isolamento | Toda consulta filtra pela casa do usuário e, no que é pessoal, pelo dono |
+| Erros | Detalhes internos ficam no log; o cliente recebe só uma mensagem amigável |
 
-## Endpoints
+## Arquitetura
 
-Todas as rotas ficam sob `/api` e, exceto cadastro e login, exigem `Authorization: Bearer <token>`.
+Camadas simples e bem separadas: **rotas → controllers → services → Prisma**, com os schemas do Zod validando tudo o que entra e um middleware de JWT na porta.
 
-| Recurso | Base | Observação |
-| --- | --- | --- |
-| Moradores | `/api/members` | `POST /register`, `POST /login`, `GET/PUT /me`, `GET /` |
-| Entradas | `/api/incomes` | salário, extra, vale; pessoais ou da casa (`scope=mine\|house\|available\|all`) |
-| Contas | `/api/expenses` | compartilhadas ou "só minha" |
-| Dívidas | `/api/debts` | pessoais ou da família |
-| Compras | `/api/supplies` | estimado x real, pago em dinheiro ou vale |
-| A receber | `/api/receivables` | "Quem me deve" e vendas, com parcelas (só o dono vê) |
-| Fechamento | `/api/settlement` | rateio e saldo do mês |
+| | |
+| --- | --- |
+| Runtime | Node.js + Express 5 + TypeScript |
+| Banco | PostgreSQL no Neon, via Prisma (com migrations) |
+| Validação | Zod |
+| Autenticação | JWT + bcrypt |
+| Proteção | helmet + express-rate-limit |
+| E-mail | Brevo, com template próprio |
+| Documentação | Swagger em `/docs` |
+| Hospedagem | Render |
 
-- Documentação interativa (Swagger): `http://localhost:3333/docs`
-- Health check: `GET /health`
-
-## Modelo de dados
-
-`House` agrupa tudo. Cada `Member` pertence a uma casa e tem renda fixa e chave Pix opcional. `Income`, `Expense`, `Debt` e `SupplyChecklist` são ligados à casa e a um mês. O schema completo está em [`prisma/schema.prisma`](prisma/schema.prisma).
-
-## Estrutura
-
-```
-src/
-├── config/        # env (Zod) e Swagger
-├── controllers/   # entrada HTTP
-├── services/      # regras de negócio
-├── schemas/       # validação com Zod
-├── routes/        # rotas por recurso
-├── middlewares/   # autenticação JWT
-├── utils/         # cálculo do rateio
-└── server.ts
-```
+<p align="center"><sub>Feito para nunca mais esquecer um boleto.</sub></p>

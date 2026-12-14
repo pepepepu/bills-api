@@ -3,7 +3,7 @@ import { z } from "zod";
 const month = z.string().regex(/^\d{4}-\d{2}$/);
 
 const fields = {
-  title: z.string().trim().min(2),
+  title: z.string().trim().min(2).max(120),
   amount: z.number().positive(),
   /** individual: só o assinante vê · family: cobrada de todos da casa. */
   type: z.enum(["individual", "family"]),

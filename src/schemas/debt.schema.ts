@@ -39,7 +39,7 @@ const checkInstallments = (
 export const createDebtSchema = z
   .object({
     debtorMemberId: z.string().uuid().optional().nullable(),
-    title: z.string().min(2),
+    title: z.string().trim().min(2).max(120),
     amount: z.number().positive(),
     type: z.enum(["individual", "family"]),
     status: z.enum(["open", "paid", "postponed", "rolled_over"]).default("open"),
@@ -53,7 +53,7 @@ export const createDebtSchema = z
 export const updateDebtSchema = z
   .object({
     debtorMemberId: z.string().uuid().optional().nullable(),
-    title: z.string().min(2).optional(),
+    title: z.string().trim().min(2).max(120).optional(),
     amount: z.number().positive().optional(),
     type: z.enum(["individual", "family"]).optional(),
     status: z.enum(["open", "paid", "postponed", "rolled_over"]).optional(),

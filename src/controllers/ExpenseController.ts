@@ -1,4 +1,5 @@
 import { Request, Response } from "express";
+import { sendError } from "../utils/sendError.js";
 import { ExpenseService } from "../services/ExpenseService.js";
 import {
   createExpenseSchema,
@@ -22,7 +23,7 @@ export class ExpenseController {
       const expense = await expenseService.create(houseId, memberId, parsedBody);
       return res.status(201).json(expense);
     } catch (error: any) {
-      return res.status(400).json({ error: error.message });
+      return sendError(res, error, 400);
     }
   }
 
@@ -46,7 +47,7 @@ export class ExpenseController {
 
       return res.status(200).json(expenses);
     } catch (error: any) {
-      return res.status(500).json({ error: error.message });
+      return sendError(res, error, 500);
     }
   }
 
@@ -64,7 +65,7 @@ export class ExpenseController {
       const expense = await expenseService.getById(houseId, memberId, id);
       return res.status(200).json(expense);
     } catch (error: any) {
-      return res.status(404).json({ error: error.message });
+      return sendError(res, error, 404);
     }
   }
 
@@ -83,7 +84,7 @@ export class ExpenseController {
       const updated = await expenseService.update(houseId, memberId, id, parsedBody);
       return res.status(200).json(updated);
     } catch (error: any) {
-      return res.status(400).json({ error: error.message });
+      return sendError(res, error, 400);
     }
   }
 
@@ -101,7 +102,7 @@ export class ExpenseController {
       const result = await expenseService.delete(houseId, memberId, id);
       return res.status(200).json(result);
     } catch (error: any) {
-      return res.status(400).json({ error: error.message });
+      return sendError(res, error, 400);
     }
   }
 }

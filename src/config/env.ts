@@ -5,7 +5,10 @@ const envSchema = z.object({
   PORT: z.coerce.number().default(3333),
   DATABASE_URL: z.string().url(),
   DIRECT_URL: z.string().url(),
-  JWT_SECRET: z.string().min(10),
+  /** Gere com: node -e "console.log(require('crypto').randomBytes(48).toString('hex'))" */
+  JWT_SECRET: z.string().min(32),
+  /** Origens do front aceitas pelo CORS, separadas por vírgula. */
+  CORS_ORIGIN: z.string().default("http://localhost:5173"),
   /** Chave de API do Brevo (https://brevo.com). Tem prioridade sobre a Resend. */
   BREVO_API_KEY: z.string().optional(),
   /** Remetente verificado no Brevo (ex.: bills.financas@gmail.com). */

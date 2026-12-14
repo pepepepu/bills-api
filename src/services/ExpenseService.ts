@@ -24,8 +24,16 @@ const visibleTo = (memberId: string) => ({
   ],
 });
 
+/** O pagador precisa ser da mesma casa (senão daria para ler o nome de outra pessoa). */
+async function assertHouseMember(houseId: string, id?: string | null) {
+  if (!id) return;
+  const found = await prisma.member.findFirst({ where: { id, houseId } });
+  if (!found) throw new Error("Membro não encontrado nesta casa.");
+}
+
 export class ExpenseService {
   async create(houseId: string, memberId: string, data: CreateExpenseInput) {
+    await assertHouseMember(houseId, data.paidByMemberId);
     let finalStatus = data.status;
     if (data.paidByMemberId && data.status === "pending") {
       finalStatus = "paid_by_member";
@@ -92,6 +100,7 @@ export class ExpenseService {
     data: UpdateExpenseInput,
   ) {
     const current = await this.getById(houseId, memberId, id);
+    await assertHouseMember(houseId, data.paidByMemberId);
 
     return prisma.expense.update({
       where: { id },

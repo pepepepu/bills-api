@@ -26,10 +26,23 @@ const memberSelect = {
   createdAt: true,
 } as const;
 
+/** Sessão curta: depois de 3h a pessoa entra de novo. */
+function signToken(m: { id: string; houseId: string; role: string }) {
+  return jwt.sign({ sub: m.id, houseId: m.houseId, role: m.role }, env.JWT_SECRET, {
+    algorithm: "HS256",
+    expiresIn: "3h",
+  });
+}
+
+/** Contas antigas podem ter e-mail com maiúsculas: a busca ignora a caixa. */
+const byEmail = (email: string) => ({
+  email: { equals: email, mode: "insensitive" as const },
+});
+
 export class MemberService {
   async register(data: RegisterMemberInput) {
-    const existingMember = await prisma.member.findUnique({
-      where: { email: data.email },
+    const existingMember = await prisma.member.findFirst({
+      where: byEmail(data.email),
     });
 
     if (existingMember) {
@@ -55,7 +68,7 @@ export class MemberService {
       }
     }
 
-    const hashedPassword = await bcrypt.hash(data.password, 8);
+    const hashedPassword = await bcrypt.hash(data.password, 10);
 
     const member = await prisma.member.create({
       data: {
@@ -65,27 +78,18 @@ export class MemberService {
         password: hashedPassword,
         monthlyIncome: data.monthlyIncome,
         pixKey: data.pixKey,
-        role: data.role,
+        // Só quem cria a casa é admin (é a chave Pix dele que aparece no fechamento).
+        role: data.houseId ? "resident" : "admin",
       },
       select: memberSelect,
     });
 
-    const token = jwt.sign(
-      {
-        sub: member.id,
-        houseId: member.houseId,
-        role: member.role,
-      },
-      env.JWT_SECRET,
-      { expiresIn: "30d" },
-    );
-
-    return { member, token };
+    return { member, token: signToken(member) };
   }
 
   async login(data: LoginInput) {
-    const member = await prisma.member.findUnique({
-      where: { email: data.email },
+    const member = await prisma.member.findFirst({
+      where: byEmail(data.email),
     });
 
     if (!member) {
@@ -98,21 +102,11 @@ export class MemberService {
       throw new Error("Credenciais inválidas.");
     }
 
-    const token = jwt.sign(
-      {
-        sub: member.id,
-        houseId: member.houseId,
-        role: member.role,
-      },
-      env.JWT_SECRET,
-      { expiresIn: "30d" },
-    );
-
     const safe = await prisma.member.findUniqueOrThrow({
       where: { id: member.id },
       select: memberSelect,
     });
-    return { member: safe, token };
+    return { member: safe, token: signToken(safe) };
   }
 
   async listByHouse(houseId: string) {
@@ -143,8 +137,8 @@ export class MemberService {
       }
       const ok = await bcrypt.compare(data.currentPassword, current.password);
       if (!ok) throw new Error("Senha atual incorreta.");
-      const taken = await prisma.member.findUnique({
-        where: { email: newEmail },
+      const taken = await prisma.member.findFirst({
+        where: byEmail(newEmail),
       });
       if (taken) throw new Error("Já existe um membro com este e-mail.");
     }
