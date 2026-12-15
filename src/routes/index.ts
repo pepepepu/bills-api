@@ -9,6 +9,7 @@ import { subscriptionRoutes } from "./subscription.routes.js";
 import { notificationRoutes } from "./notification.routes.js";
 import { receivableRoutes } from "./receivable.routes.js";
 import { creditCardRoutes } from "./creditCard.routes.js";
+import { monthFlowRoutes } from "./monthFlow.routes.js";
 
 const router = Router();
 
@@ -22,5 +23,6 @@ router.use("/subscriptions", subscriptionRoutes);
 router.use("/notifications", notificationRoutes);
 router.use("/receivables", receivableRoutes);
 router.use("/credit-cards", creditCardRoutes);
+router.use("/month-flow", monthFlowRoutes);
 
 export { router };

@@ -1,4 +1,5 @@
 import { prisma } from "../lib/prisma.js";
+import { monthFilter } from "../utils/month.js";
 import {
   CreateSupplyInput,
   UpdateSupplyInput,
@@ -20,11 +21,11 @@ export class SupplyService {
     });
   }
 
-  async list(houseId: string, billingMonth?: string) {
+  async list(houseId: string, billingMonth?: string | string[]) {
     return prisma.supplyChecklist.findMany({
       where: {
         houseId,
-        ...(billingMonth ? { billingMonth } : {}),
+        ...(billingMonth ? { billingMonth: monthFilter(billingMonth) } : {}),
       },
       orderBy: [
         { isPurchased: "asc" },

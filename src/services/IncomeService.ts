@@ -4,7 +4,7 @@ import {
   IncomeScope,
   UpdateIncomeInput,
 } from "../schemas/income.schema.js";
-import { shiftDate } from "../utils/month.js";
+import { monthFilter, shiftDate } from "../utils/month.js";
 
 /** Meses entre "2026-11" e "2027-01" (= 2). */
 const monthsBetween = (from: string, to: string) => {
@@ -44,14 +44,14 @@ export class IncomeService {
   async list(
     houseId: string,
     memberId: string,
-    billingMonth?: string,
+    billingMonth?: string | string[],
     scope: IncomeScope = "all",
     kind?: string,
   ) {
     return prisma.income.findMany({
       where: {
         houseId,
-        ...(billingMonth ? { billingMonth } : {}),
+        ...(billingMonth ? { billingMonth: monthFilter(billingMonth) } : {}),
         ...(scope === "mine" ? { memberId, isShared: false } : {}),
         ...(scope === "house" ? { isShared: true } : {}),
         ...(scope === "available"

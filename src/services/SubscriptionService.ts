@@ -114,6 +114,54 @@ export class SubscriptionService {
     );
   }
 
+  /**
+   * O mesmo que list(month) para vários meses de uma vez, com 3 consultas no
+   * total (em vez de 3 por mês). Devolve as assinaturas de cada mês.
+   */
+  async listForMonths(houseId: string, memberId: string, months: string[]) {
+    const sorted = [...months].sort();
+    const first = sorted[0];
+    const last = sorted[sorted.length - 1];
+
+    const [items, memberCount, viewer] = await Promise.all([
+      prisma.subscription.findMany({
+        where: {
+          houseId,
+          AND: [
+            visibleTo(memberId),
+            {
+              startMonth: { lte: last },
+              OR: [{ endMonth: null }, { endMonth: { gte: first } }],
+            },
+          ],
+        },
+        include: {
+          ...include,
+          payments: { where: { billingMonth: { in: months } } },
+        },
+        orderBy: { billingDay: "asc" },
+      }),
+      prisma.member.count({ where: { houseId } }),
+      prisma.member.findUnique({
+        where: { id: memberId },
+        select: { cycleStartDay: true },
+      }),
+    ]);
+
+    const cycleStartDay = viewer?.cycleStartDay ?? 1;
+    return new Map(
+      months.map((month) => [
+        month,
+        items
+          .filter(
+            (s) =>
+              s.startMonth <= month && (!s.endMonth || s.endMonth >= month),
+          )
+          .map((s) => forMonth(s, month, memberCount, cycleStartDay)),
+      ]),
+    );
+  }
+
   async getById(houseId: string, memberId: string, id: string) {
     const subscription = await prisma.subscription.findFirst({
       where: { id, houseId, ...visibleTo(memberId) },

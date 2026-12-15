@@ -1,4 +1,5 @@
 import { prisma } from "../lib/prisma.js";
+import { monthFilter } from "../utils/month.js";
 import {
   creditCardSummarySelect,
   resolveCreditCardId,
@@ -70,14 +71,14 @@ export class ExpenseService {
   async list(
     houseId: string,
     memberId: string,
-    billingMonth?: string,
+    billingMonth?: string | string[],
     frequency?: string,
   ) {
     return prisma.expense.findMany({
       where: {
         houseId,
         ...visibleTo(memberId),
-        ...(billingMonth ? { billingMonth } : {}),
+        ...(billingMonth ? { billingMonth: monthFilter(billingMonth) } : {}),
         ...(frequency ? { frequency } : {}),
       },
       include,

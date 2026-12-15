@@ -1151,6 +1151,29 @@ export const swaggerDocument = {
         responses: { 200: { description: "Consolidado" } },
       },
     },
+    "/api/month-flow": {
+      get: {
+        tags: ["Resumo"],
+        summary: "Dados de vários meses numa resposta (Home e Previsões)",
+        description:
+          "Para cada mês devolve expenses, debts, subscriptions, cards (o mesmo de /credit-cards/summary, ou null), incomes (scope=available) e supplies, no mesmo formato das rotas individuais.",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          {
+            name: "months",
+            in: "query",
+            required: true,
+            schema: { type: "string", example: "2026-10,2026-11,2026-12" },
+            description: "Meses separados por vírgula (até 13).",
+          },
+        ],
+        responses: {
+          200: { description: "Lista com um item por mês" },
+          400: { description: "Meses inválidos" },
+          401: { description: "Não autorizado" },
+        },
+      },
+    },
     "/api/credit-cards/{id}": {
       get: {
         tags: ["Cartões de Crédito"],

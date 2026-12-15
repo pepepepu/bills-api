@@ -5,7 +5,7 @@ import {
   resolveCreditCardId,
 } from "./CreditCardService.js";
 import { CreateDebtInput, UpdateDebtInput } from "../schemas/debt.schema.js";
-import { shiftDate, shiftMonth } from "../utils/month.js";
+import { monthFilter, shiftDate, shiftMonth } from "../utils/month.js";
 
 const include = {
   debtorMember: { select: { id: true, name: true } },
@@ -84,14 +84,14 @@ export class DebtService {
   async list(
     houseId: string,
     memberId: string,
-    targetMonth?: string,
+    targetMonth?: string | string[],
     type?: string,
   ) {
     return prisma.debt.findMany({
       where: {
         houseId,
         ...visibleTo(memberId),
-        ...(targetMonth ? { targetMonth } : {}),
+        ...(targetMonth ? { targetMonth: monthFilter(targetMonth) } : {}),
         ...(type ? { type } : {}),
       },
       include,

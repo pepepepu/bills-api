@@ -127,6 +127,20 @@ export class CreditCardService {
     month: string,
     id?: string,
   ) {
+    const byMonth = await this.loadMany(houseId, memberId, [month], id);
+    return byMonth.get(month) ?? [];
+  }
+
+  /**
+   * Cartões calculados para vários meses com uma leva só de consultas:
+   * busca tudo até o último mês e separa o que vale para cada um.
+   */
+  private async loadMany(
+    houseId: string,
+    memberId: string,
+    months: string[],
+    id?: string,
+  ) {
     const cards = await prisma.creditCard.findMany({
       where: { houseId, memberId, ...(id ? { id } : {}) },
       orderBy: { createdAt: "asc" },
@@ -136,7 +150,13 @@ export class CreditCardService {
       throw new Error("Cartão de crédito não encontrado.");
     }
 
+    // Sem cartão não há o que somar: poupa as outras consultas.
+    if (cards.length === 0) {
+      return new Map(months.map((m) => [m, [] as ReturnType<CreditCardService["compute"]>[]]));
+    }
+
     const ids = cards.map((c) => c.id);
+    const month = [...months].sort()[months.length - 1];
     const [year, monthNumber] = month.split("-").map(Number);
 
     const [expenses, debts, subscriptions, payments, viewer] =
@@ -212,20 +232,37 @@ export class CreditCardService {
 
     const cycleStartDay = viewer?.cycleStartDay ?? 1;
 
-    return cards.map((card) =>
-      this.compute(
-        card,
-        month,
-        cycleStartDay,
-        expenses.filter((e) => e.creditCardId === card.id),
-        debts.filter((d) => d.creditCardId === card.id),
-        subscriptions.filter((s) => s.creditCardId === card.id),
-        payments.filter((p) => p.creditCardId === card.id),
-      ),
+    // Mesmos filtros das consultas acima, aplicados a cada mês.
+    return new Map(
+      months.map((m) => {
+        const [y, mn] = m.split("-").map(Number);
+        const monthExpenses = expenses.filter((e) => e.billingMonth <= m);
+        const monthSubscriptions = subscriptions.filter(
+          (s) => s.startMonth <= m,
+        );
+        const monthPayments = payments.filter(
+          (p) => p.year < y || (p.year === y && p.month <= mn),
+        );
+        return [
+          m,
+          cards.map((card) =>
+            this.compute(
+              card,
+              m,
+              cycleStartDay,
+              monthExpenses.filter((e) => e.creditCardId === card.id),
+              debts.filter((d) => d.creditCardId === card.id),
+              monthSubscriptions.filter((s) => s.creditCardId === card.id),
+              monthPayments.filter((p) => p.creditCardId === card.id),
+            ),
+          ),
+        ];
+      }),
     );
   }
 
-  private compute(
+  /** Números de um cartão no mês (usado por loadMany). */
+  compute(
     card: CardRow,
     month: string,
     cycleStartDay: number,
@@ -362,7 +399,21 @@ export class CreditCardService {
 
   async summary(houseId: string, memberId: string, month: string) {
     const cards = await this.load(houseId, memberId, month);
+    return this.summarize(cards, month);
+  }
 
+  /** summary() de vários meses de uma vez. */
+  async summaries(houseId: string, memberId: string, months: string[]) {
+    const byMonth = await this.loadMany(houseId, memberId, months);
+    return new Map(
+      months.map((m) => [m, this.summarize(byMonth.get(m) ?? [], m)]),
+    );
+  }
+
+  private summarize(
+    cards: ReturnType<CreditCardService["compute"]>[],
+    month: string,
+  ) {
     return {
       billingMonth: month,
       totalCreditLimit: sum(cards.map((c) => c.limit)),

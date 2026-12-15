@@ -19,39 +19,39 @@ export class SettlementService {
       throw new Error("Casa não encontrada.");
     }
 
-    const members = await prisma.member.findMany({
-      where: { houseId },
-    });
-
-    const expenses = await prisma.expense.findMany({
-      where: {
-        houseId,
-        billingMonth,
-        isShared: true,
-      },
-    });
-
-    // Assinaturas da família entram como conta da casa, paga pelo assinante.
-    const familySubscriptions = await prisma.subscription.findMany({
-      where: { houseId, type: "family", ...activeIn(billingMonth) },
-    });
-
-    const debts = await prisma.debt.findMany({
-      where: {
-        houseId,
-        targetMonth: billingMonth,
-        type: "individual",
-        status: { in: ["open", "postponed"] },
-      },
-    });
-
-    // Entradas extras do mês somam na renda de cada membro (contribuição).
-    // Extras da casa (isShared) não são de ninguém e ficam de fora.
-    const extras = await prisma.income.groupBy({
-      by: ["memberId"],
-      where: { houseId, billingMonth, kind: "extra", isShared: false },
-      _sum: { amount: true },
-    });
+    // As consultas não dependem umas das outras: vão todas juntas.
+    const [members, expenses, familySubscriptions, debts, extras] =
+      await Promise.all([
+        prisma.member.findMany({
+          where: { houseId },
+        }),
+        prisma.expense.findMany({
+          where: {
+            houseId,
+            billingMonth,
+            isShared: true,
+          },
+        }),
+        // Assinaturas da família entram como conta da casa, paga pelo assinante.
+        prisma.subscription.findMany({
+          where: { houseId, type: "family", ...activeIn(billingMonth) },
+        }),
+        prisma.debt.findMany({
+          where: {
+            houseId,
+            targetMonth: billingMonth,
+            type: "individual",
+            status: { in: ["open", "postponed"] },
+          },
+        }),
+        // Entradas extras do mês somam na renda de cada membro (contribuição).
+        // Extras da casa (isShared) não são de ninguém e ficam de fora.
+        prisma.income.groupBy({
+          by: ["memberId"],
+          where: { houseId, billingMonth, kind: "extra", isShared: false },
+          _sum: { amount: true },
+        }),
+      ]);
     const extraByMember = new Map(
       extras.map((e) => [e.memberId, Number(e._sum.amount ?? 0)]),
     );
