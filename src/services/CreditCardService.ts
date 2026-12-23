@@ -99,15 +99,29 @@ const isActiveIn = (
 const isChargedIn = (s: LinkedSubscription, month: string) =>
   isActiveIn(s, month) && s.payments.some((p) => p.billingMonth === month);
 
-const subscriptionCharges = (
-  s: LinkedSubscription,
-  fromMonth: string,
-  toMonth: string,
-) =>
-  s.payments.filter(
-    ({ billingMonth: m }) =>
-      m >= fromMonth && m <= toMonth && isActiveIn(s, m),
-  ).length;
+/**
+ * Limite usado: soma os gastos e abate os pagamentos mês a mês, sem nunca
+ * ficar abaixo de zero. Assim, pagar mais do que se devia num mês não vira
+ * crédito escondido para as compras dos meses seguintes.
+ */
+function runningBalance(
+  initial: number,
+  charges: { month: string; amount: number }[],
+  payments: { month: string; amount: number }[],
+) {
+  const byMonth = new Map<string, number>();
+  const add = (month: string, amount: number) =>
+    byMonth.set(month, (byMonth.get(month) ?? 0) + amount);
+  for (const c of charges) add(c.month, c.amount);
+  for (const p of payments) add(p.month, -p.amount);
+
+  return [...byMonth.keys()]
+    .sort()
+    .reduce(
+      (used, month) => Math.max(0, round(used + (byMonth.get(month) ?? 0))),
+      initial,
+    );
+}
 
 const formatBRL = (value: number) =>
   new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(
@@ -433,47 +447,40 @@ export class CreditCardService {
       }
     }
 
-    const consumedExpenses = sum(
-      expenses
-        .filter((e) => e.billingMonth >= startMonth)
-        .map((e) => Number(e.amount)),
-    );
-
-    const consumedDebts = sum(
-      activeDebts
-        .filter((d) => {
-          const start = d.installmentGroupId
-            ? (groupStart.get(d.installmentGroupId) ?? d.targetMonth)
-            : d.targetMonth;
-          return d.targetMonth >= startMonth && start <= month;
-        })
-        .map((d) => Number(d.amount)),
-    );
-
-    const consumedSubscriptions = sum(
-      subscriptions.map(
-        (s) => Number(s.amount) * subscriptionCharges(s, startMonth, month),
+    const charges = [
+      ...expenses.map((e) => ({
+        month: e.billingMonth,
+        amount: Number(e.amount),
+      })),
+      // Compra parcelada ocupa o limite inteiro desde a primeira parcela.
+      ...activeDebts
+        .filter((d) => d.targetMonth >= startMonth)
+        .map((d) => {
+          const start =
+            (d.installmentGroupId && groupStart.get(d.installmentGroupId)) ||
+            d.targetMonth;
+          return {
+            month: start < startMonth ? startMonth : start,
+            amount: Number(d.amount),
+          };
+        }),
+      ...subscriptions.flatMap((s) =>
+        s.payments
+          .filter((p) => isActiveIn(s, p.billingMonth))
+          .map((p) => ({ month: p.billingMonth, amount: Number(s.amount) })),
       ),
-    );
+      ...supplies.map((s) => ({
+        month: s.billingMonth,
+        amount: supplyCost(s),
+      })),
+    ].filter((c) => c.month >= startMonth && c.month <= month);
 
-    const consumedSupplies = sum(
-      supplies.filter((s) => s.billingMonth >= startMonth).map(supplyCost),
-    );
-
-    const totalPaid = sum(payments.map((p) => Number(p.amount)));
     const limit = Number(card.limit);
     const initialUsedLimit = Number(card.initialUsedLimit);
-
-    const usedLimit = Math.max(
-      0,
-      round(
-        initialUsedLimit +
-          consumedExpenses +
-          consumedDebts +
-          consumedSubscriptions +
-          consumedSupplies -
-          totalPaid,
-      ),
+    const usedLimit = runningBalance(
+      initialUsedLimit,
+      charges,
+      payments.map((p) => ({ month: monthKeyOf(p), amount: Number(p.amount) })),
     );
 
     const monthExpenses = expenses.filter((e) => e.billingMonth === month);

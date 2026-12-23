@@ -207,6 +207,11 @@ export const swaggerDocument = {
           actualCost: { type: "number", example: 0 },
           isPurchased: { type: "boolean", example: false },
           billingMonth: { type: "string", example: "2026-10" },
+          isShared: {
+            type: "boolean",
+            example: true,
+            description: "true = da casa; false = pessoal (só quem lançou vê).",
+          },
           paymentMethod: {
             type: "string",
             enum: ["cash", "voucher", "card"],
@@ -1180,7 +1185,7 @@ export const swaggerDocument = {
         tags: ["Resumo"],
         summary: "Dados de vários meses numa resposta (Home e Previsões)",
         description:
-          "Para cada mês devolve expenses, debts, subscriptions, cards (o mesmo de /credit-cards/summary, ou null), incomes (scope=available) e supplies, no mesmo formato das rotas individuais, mais remaining: { cash, cardLimit, total } (Restante do mês).",
+          "Para cada mês devolve expenses, debts, subscriptions, cards (o mesmo de /credit-cards/summary, ou null), incomes (scope=available) e supplies, no mesmo formato das rotas individuais, mais remaining: { cash, cardLimit, total } (Restante do mês). Gasto no cartão desconta só de cardLimit; cash cai quando a fatura é paga.",
         security: [{ bearerAuth: [] }],
         parameters: [
           {

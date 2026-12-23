@@ -34,9 +34,9 @@ type MonthData = {
 };
 
 /**
- * "Restante do mês": dinheiro (entradas sem vales − saídas do mês, com as
- * faturas) e limite livre dos cartões, separados e somados. O que está numa
- * fatura do membro conta só pela fatura.
+ * "Restante do mês": dinheiro (entradas sem vales − saídas do mês e
+ * pagamentos de fatura) e limite livre dos cartões, separados e somados. Gasto
+ * no cartão desconta só do limite: o dinheiro sai quando a fatura é paga.
  */
 function remainingOf(data: MonthData) {
   const { cards } = data;
@@ -60,7 +60,7 @@ function remainingOf(data: MonthData) {
       data.supplies.filter((s) => s.isPurchased && s.paymentMethod === "cash"),
       supplyCost,
     ) +
-    (cards?.totalMonthlyCommitment ?? 0);
+    (cards?.totalMonthlyPaid ?? 0);
 
   const cash = round(income - outflow);
   const cardLimit = cards?.totalCreditAvailable ?? 0;
@@ -88,7 +88,7 @@ export class MonthFlowService {
             return null;
           }),
         incomeService.list(houseId, memberId, months, "available"),
-        supplyService.list(houseId, months),
+        supplyService.list(houseId, memberId, months),
       ]);
 
     const expensesBy = byMonth(expenses, months, (e) => e.billingMonth);

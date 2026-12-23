@@ -47,6 +47,7 @@ export class SupplyController {
       const { month } = req.query;
       const items = await supplyService.list(
         houseId,
+        memberId,
         typeof month === "string" ? month : undefined,
       );
 
@@ -67,7 +68,7 @@ export class SupplyController {
       }
 
       const { id } = req.params;
-      const item = await supplyService.getById(houseId, id);
+      const item = await supplyService.getById(houseId, memberId, id);
       return res.status(200).json(item);
     } catch (error: any) {
       return sendError(res, error, 404);
@@ -133,7 +134,7 @@ export class SupplyController {
       }
 
       const { id } = req.params;
-      const result = await supplyService.delete(houseId, id);
+      const result = await supplyService.delete(houseId, memberId, id);
       return res.status(200).json(result);
     } catch (error: any) {
       return sendError(res, error, 400);

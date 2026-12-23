@@ -2,6 +2,7 @@ import { prisma } from "../lib/prisma.js";
 import { monthFilter } from "../utils/month.js";
 import {
   assertCardLimit,
+  assertCreditCardOwner,
   creditCardSummarySelect,
   resolveCreditCardId,
   supplyCost,
@@ -15,6 +16,11 @@ import {
 const include = {
   creditCard: { select: creditCardSummarySelect },
 } as const;
+
+/** Compra pessoal só aparece para quem lançou. */
+const visibleTo = (memberId: string) => ({
+  OR: [{ isShared: true }, { ownerMemberId: memberId }],
+});
 
 const plain = (text: string) =>
   text.normalize("NFD").replace(/\p{M}/gu, "").trim().toLowerCase();
@@ -80,16 +86,23 @@ export class SupplyService {
         actualCost: data.actualCost,
         isPurchased: data.isPurchased,
         billingMonth: data.billingMonth,
+        isShared: data.isShared,
+        ownerMemberId: data.isShared ? null : memberId,
         ...payment,
       },
       include,
     });
   }
 
-  async list(houseId: string, billingMonth?: string | string[]) {
+  async list(
+    houseId: string,
+    memberId: string,
+    billingMonth?: string | string[],
+  ) {
     return prisma.supplyChecklist.findMany({
       where: {
         houseId,
+        ...visibleTo(memberId),
         ...(billingMonth ? { billingMonth: monthFilter(billingMonth) } : {}),
       },
       include,
@@ -101,11 +114,12 @@ export class SupplyService {
     });
   }
 
-  async getById(houseId: string, id: string) {
+  async getById(houseId: string, memberId: string, id: string) {
     const item = await prisma.supplyChecklist.findFirst({
       where: {
         id,
         houseId,
+        ...visibleTo(memberId),
       },
       include,
     });
@@ -123,8 +137,13 @@ export class SupplyService {
     id: string,
     data: UpdateSupplyInput,
   ) {
-    const current = await this.getById(houseId, id);
+    const current = await this.getById(houseId, memberId, id);
     const payment = await resolvePayment(houseId, memberId, data, current);
+
+    // Tornar pessoal uma compra no cartão de outra pessoa a esconderia dela.
+    if (data.isShared === false && payment.creditCardId) {
+      await assertCreditCardOwner(houseId, memberId, payment.creditCardId);
+    }
 
     // Confere o limite se trocou de cartão, encareceu ou acabou de ser comprada.
     const cost = supplyCost({
@@ -166,6 +185,12 @@ export class SupplyService {
         ...(data.billingMonth !== undefined
           ? { billingMonth: data.billingMonth }
           : {}),
+        ...(data.isShared !== undefined
+          ? {
+              isShared: data.isShared,
+              ownerMemberId: data.isShared ? null : memberId,
+            }
+          : {}),
         ...payment,
       },
       include,
@@ -178,7 +203,7 @@ export class SupplyService {
     id: string,
     actualCost?: number,
   ) {
-    const item = await this.getById(houseId, id);
+    const item = await this.getById(houseId, memberId, id);
 
     if (item.creditCardId && !item.isPurchased) {
       await assertCardLimit(
@@ -200,8 +225,8 @@ export class SupplyService {
     });
   }
 
-  async delete(houseId: string, id: string) {
-    await this.getById(houseId, id);
+  async delete(houseId: string, memberId: string, id: string) {
+    await this.getById(houseId, memberId, id);
 
     await prisma.supplyChecklist.delete({
       where: { id },

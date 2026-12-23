@@ -56,6 +56,7 @@ model Member {
   receivables        Receivable[]
   creditCards        CreditCard[]
   creditCardPayments CreditCardPayment[]
+  ownSupplies        SupplyChecklist[]
 
   @@index([houseId])
 }
@@ -137,6 +138,11 @@ model SupplyChecklist {
   actualCost    Decimal     @default(0.00) @db.Decimal(12, 2)
   isPurchased   Boolean     @default(false)
   billingMonth  String
+  /// true = da casa (todos veem); false = pessoal (só o dono vê).
+  isShared      Boolean     @default(true)
+  /// Só nas compras pessoais: quem lançou.
+  ownerMemberId String?
+  ownerMember   Member?     @relation(fields: [ownerMemberId], references: [id], onDelete: Cascade)
   /// Como foi pago: "cash" (dinheiro), "voucher" (vale) ou "card" (cartão).
   paymentMethod String      @default("cash")
   /// Só com paymentMethod = "card". Entra na fatura quando isPurchased.
@@ -145,6 +151,7 @@ model SupplyChecklist {
 
   @@index([houseId, billingMonth])
   @@index([creditCardId])
+  @@index([ownerMemberId])
 }
 
 model Income {
