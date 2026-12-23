@@ -137,6 +137,8 @@ model SupplyChecklist {
   estimatedCost Decimal     @default(0.00) @db.Decimal(12, 2)
   actualCost    Decimal     @default(0.00) @db.Decimal(12, 2)
   isPurchased   Boolean     @default(false)
+  /// Quando foi marcada como comprada: ordena compras e pagamentos do cartão.
+  purchasedAt   DateTime?
   billingMonth  String
   /// true = da casa (todos veem); false = pessoal (só o dono vê).
   isShared      Boolean     @default(true)

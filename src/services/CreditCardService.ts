@@ -32,6 +32,7 @@ type LinkedExpense = {
   dueDate: Date | null;
   status: string;
   isShared: boolean;
+  createdAt: Date;
 };
 
 type LinkedDebt = {
@@ -46,6 +47,7 @@ type LinkedDebt = {
   installmentNumber: number | null;
   installmentTotal: number | null;
   installmentGroupId: string | null;
+  createdAt: Date;
 };
 
 type LinkedSubscription = {
@@ -58,7 +60,7 @@ type LinkedSubscription = {
   startMonth: string;
   endMonth: string | null;
   /** Meses marcados como pagos: só eles entram na fatura. */
-  payments: { billingMonth: string }[];
+  payments: { billingMonth: string; paidAt: Date }[];
 };
 
 type LinkedSupply = {
@@ -69,6 +71,7 @@ type LinkedSupply = {
   estimatedCost: unknown;
   actualCost: unknown;
   billingMonth: string;
+  purchasedAt: Date | null;
 };
 
 const round = (n: number) => Math.round(n * 100) / 100;
@@ -99,28 +102,26 @@ const isActiveIn = (
 const isChargedIn = (s: LinkedSubscription, month: string) =>
   isActiveIn(s, month) && s.payments.some((p) => p.billingMonth === month);
 
+type CardEntry = { month: string; at: Date; amount: number };
+
 /**
- * Limite usado: soma os gastos e abate os pagamentos mês a mês, sem nunca
- * ficar abaixo de zero. Assim, pagar mais do que se devia num mês não vira
- * crédito escondido para as compras dos meses seguintes.
+ * Saldo devedor na ordem em que tudo foi lançado: gastos somam, pagamentos
+ * abatem e o saldo nunca fica abaixo de zero. Assim, um pagamento só cobre o
+ * que já estava lançado: o que passar disso não paga compras futuras.
  */
 function runningBalance(
   initial: number,
-  charges: { month: string; amount: number }[],
-  payments: { month: string; amount: number }[],
+  charges: CardEntry[],
+  payments: CardEntry[],
 ) {
-  const byMonth = new Map<string, number>();
-  const add = (month: string, amount: number) =>
-    byMonth.set(month, (byMonth.get(month) ?? 0) + amount);
-  for (const c of charges) add(c.month, c.amount);
-  for (const p of payments) add(p.month, -p.amount);
-
-  return [...byMonth.keys()]
-    .sort()
-    .reduce(
-      (used, month) => Math.max(0, round(used + (byMonth.get(month) ?? 0))),
-      initial,
-    );
+  return [...charges, ...payments.map((p) => ({ ...p, amount: -p.amount }))]
+    .sort(
+      (a, b) =>
+        a.month.localeCompare(b.month) ||
+        a.at.getTime() - b.at.getTime() ||
+        b.amount - a.amount,
+    )
+    .reduce((owed, e) => Math.max(0, round(owed + e.amount)), initial);
 }
 
 const formatBRL = (value: number) =>
@@ -299,6 +300,7 @@ export class CreditCardService {
             dueDate: true,
             status: true,
             isShared: true,
+            createdAt: true,
           },
           orderBy: { createdAt: "asc" },
         }),
@@ -319,6 +321,7 @@ export class CreditCardService {
             installmentNumber: true,
             installmentTotal: true,
             installmentGroupId: true,
+            createdAt: true,
           },
           orderBy: [{ targetMonth: "asc" }, { installmentNumber: "asc" }],
         }),
@@ -339,7 +342,7 @@ export class CreditCardService {
             endMonth: true,
             payments: {
               where: { billingMonth: { lte: month } },
-              select: { billingMonth: true },
+              select: { billingMonth: true, paidAt: true },
             },
           },
           orderBy: { billingDay: "asc" },
@@ -360,6 +363,7 @@ export class CreditCardService {
             estimatedCost: true,
             actualCost: true,
             billingMonth: true,
+            purchasedAt: true,
           },
           orderBy: { itemName: "asc" },
         }),
@@ -447,40 +451,63 @@ export class CreditCardService {
       }
     }
 
+    // `month` é o da fatura; `limitMonth`, o mês em que ocupa o limite.
     const charges = [
       ...expenses.map((e) => ({
         month: e.billingMonth,
+        limitMonth: e.billingMonth,
+        at: e.createdAt,
         amount: Number(e.amount),
       })),
       // Compra parcelada ocupa o limite inteiro desde a primeira parcela.
-      ...activeDebts
-        .filter((d) => d.targetMonth >= startMonth)
-        .map((d) => {
-          const start =
-            (d.installmentGroupId && groupStart.get(d.installmentGroupId)) ||
-            d.targetMonth;
-          return {
-            month: start < startMonth ? startMonth : start,
-            amount: Number(d.amount),
-          };
-        }),
+      ...activeDebts.map((d) => {
+        const start =
+          (d.installmentGroupId && groupStart.get(d.installmentGroupId)) ||
+          d.targetMonth;
+        return {
+          month: d.targetMonth,
+          limitMonth: start < startMonth ? startMonth : start,
+          at: d.createdAt,
+          amount: Number(d.amount),
+        };
+      }),
       ...subscriptions.flatMap((s) =>
         s.payments
           .filter((p) => isActiveIn(s, p.billingMonth))
-          .map((p) => ({ month: p.billingMonth, amount: Number(s.amount) })),
+          .map((p) => ({
+            month: p.billingMonth,
+            limitMonth: p.billingMonth,
+            at: p.paidAt,
+            amount: Number(s.amount),
+          })),
       ),
       ...supplies.map((s) => ({
         month: s.billingMonth,
+        limitMonth: s.billingMonth,
+        at: s.purchasedAt ?? card.createdAt,
         amount: supplyCost(s),
       })),
-    ].filter((c) => c.month >= startMonth && c.month <= month);
+    ];
+    const paid = payments.map((p) => ({
+      month: monthKeyOf(p),
+      at: p.createdAt,
+      amount: Number(p.amount),
+    }));
 
     const limit = Number(card.limit);
     const initialUsedLimit = Number(card.initialUsedLimit);
     const usedLimit = runningBalance(
       initialUsedLimit,
-      charges,
-      payments.map((p) => ({ month: monthKeyOf(p), amount: Number(p.amount) })),
+      charges
+        .filter((c) => c.month >= startMonth && c.limitMonth <= month)
+        .map((c) => ({ ...c, month: c.limitMonth })),
+      paid,
+    );
+    // Falta pagar da fatura do mês, também na ordem dos lançamentos.
+    const monthlyRemaining = runningBalance(
+      0,
+      charges.filter((c) => c.month === month),
+      paid.filter((p) => p.month === month),
     );
 
     const monthExpenses = expenses.filter((e) => e.billingMonth === month);
@@ -516,8 +543,8 @@ export class CreditCardService {
       overLimit: Math.max(0, round(usedLimit - limit)),
       monthlyInvoice,
       monthlyPaid,
-      monthlyRemaining: Math.max(0, round(monthlyInvoice - monthlyPaid)),
-      monthlyCommitment: Math.max(monthlyInvoice, monthlyPaid),
+      monthlyRemaining,
+      monthlyCommitment: round(monthlyPaid + monthlyRemaining),
       items: {
         expenses: monthExpenses.map((e) => ({
           id: e.id,

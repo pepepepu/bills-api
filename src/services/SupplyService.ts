@@ -63,6 +63,18 @@ async function resolvePayment(
   return { paymentMethod, creditCardId };
 }
 
+/** Data em que a compra passou a valer (ou a valer no cartão atual). */
+function purchaseDate(
+  current: { isPurchased: boolean; creditCardId: string | null },
+  isPurchased: boolean,
+  creditCardId: string | null,
+) {
+  if (!isPurchased) return { purchasedAt: null };
+  const changed =
+    !current.isPurchased || creditCardId !== current.creditCardId;
+  return changed ? { purchasedAt: new Date() } : {};
+}
+
 export class SupplyService {
   async create(houseId: string, memberId: string, data: CreateSupplyInput) {
     const category = resolveCategory(data.category);
@@ -85,6 +97,7 @@ export class SupplyService {
         estimatedCost: data.estimatedCost,
         actualCost: data.actualCost,
         isPurchased: data.isPurchased,
+        purchasedAt: data.isPurchased ? new Date() : null,
         billingMonth: data.billingMonth,
         isShared: data.isShared,
         ownerMemberId: data.isShared ? null : memberId,
@@ -192,6 +205,11 @@ export class SupplyService {
             }
           : {}),
         ...payment,
+        ...purchaseDate(
+          current,
+          data.isPurchased ?? current.isPurchased,
+          payment.creditCardId,
+        ),
       },
       include,
     });
@@ -219,6 +237,7 @@ export class SupplyService {
       where: { id },
       data: {
         isPurchased: !item.isPurchased,
+        purchasedAt: item.isPurchased ? null : new Date(),
         ...(actualCost !== undefined ? { actualCost } : {}),
       },
       include,
