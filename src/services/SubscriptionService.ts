@@ -1,5 +1,6 @@
 import { prisma } from "../lib/prisma.js";
 import {
+  assertCardFitsSubscription,
   creditCardSummarySelect,
   resolveCreditCardId,
 } from "./CreditCardService.js";
@@ -60,6 +61,13 @@ export class SubscriptionService {
       memberId,
       data.creditCardId,
     );
+    if (creditCardId) {
+      await assertCardFitsSubscription(houseId, memberId, creditCardId, {
+        amount: data.amount,
+        startMonth: data.startMonth,
+        endMonth: data.endMonth ?? null,
+      });
+    }
     return prisma.subscription.create({
       data: {
         houseId,
@@ -194,6 +202,23 @@ export class SubscriptionService {
       data.creditCardId,
       current.creditCardId,
     );
+
+    const nextCardId =
+      creditCardId === undefined ? current.creditCardId : creditCardId;
+    const nextAmount = data.amount ?? Number(current.amount);
+    if (
+      nextCardId &&
+      (nextCardId !== current.creditCardId ||
+        nextAmount > Number(current.amount))
+    ) {
+      await assertCardFitsSubscription(
+        houseId,
+        memberId,
+        nextCardId,
+        { amount: nextAmount, startMonth, endMonth: endMonth ?? null },
+        id,
+      );
+    }
 
     return prisma.subscription.update({
       where: { id },

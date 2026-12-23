@@ -1,4 +1,4 @@
-import { CreditCardService } from "./CreditCardService.js";
+import { CreditCardService, supplyCost } from "./CreditCardService.js";
 import { DebtService } from "./DebtService.js";
 import { ExpenseService } from "./ExpenseService.js";
 import { IncomeService } from "./IncomeService.js";
@@ -17,6 +17,54 @@ function byMonth<T>(items: T[], months: string[], monthOf: (item: T) => string) 
   const groups = new Map<string, T[]>(months.map((m) => [m, []]));
   for (const item of items) groups.get(monthOf(item))?.push(item);
   return groups;
+}
+
+const round = (n: number) => Math.round(n * 100) / 100;
+
+const total = <T>(items: T[], amountOf: (item: T) => unknown) =>
+  items.reduce((acc, item) => acc + Number(amountOf(item)), 0);
+
+type MonthData = {
+  expenses: Awaited<ReturnType<ExpenseService["list"]>>;
+  debts: Awaited<ReturnType<DebtService["list"]>>;
+  subscriptions: { id: string; amount: unknown }[];
+  cards: Awaited<ReturnType<CreditCardService["summary"]>> | null;
+  incomes: Awaited<ReturnType<IncomeService["list"]>>;
+  supplies: Awaited<ReturnType<SupplyService["list"]>>;
+};
+
+/**
+ * "Restante do mês": dinheiro (entradas sem vales − saídas do mês, com as
+ * faturas) e limite livre dos cartões, separados e somados. O que está numa
+ * fatura do membro conta só pela fatura.
+ */
+function remainingOf(data: MonthData) {
+  const { cards } = data;
+  const linked = new Set([
+    ...(cards?.linkedItemIds.expenses ?? []),
+    ...(cards?.linkedItemIds.debts ?? []),
+    ...(cards?.linkedItemIds.subscriptions ?? []),
+  ]);
+  const income = total(
+    data.incomes.filter((i) => i.kind !== "voucher"),
+    (i) => i.amount,
+  );
+  const outflow =
+    total(data.expenses.filter((e) => !linked.has(e.id)), (e) => e.amount) +
+    total(
+      data.debts.filter((d) => d.status !== "rolled_over" && !linked.has(d.id)),
+      (d) => d.amount,
+    ) +
+    total(data.subscriptions.filter((s) => !linked.has(s.id)), (s) => s.amount) +
+    total(
+      data.supplies.filter((s) => s.isPurchased && s.paymentMethod === "cash"),
+      supplyCost,
+    ) +
+    (cards?.totalMonthlyCommitment ?? 0);
+
+  const cash = round(income - outflow);
+  const cardLimit = cards?.totalCreditAvailable ?? 0;
+  return { cash, cardLimit, total: round(cash + cardLimit) };
 }
 
 /**
@@ -48,14 +96,16 @@ export class MonthFlowService {
     const incomesBy = byMonth(incomes, months, (i) => i.billingMonth);
     const suppliesBy = byMonth(supplies, months, (s) => s.billingMonth);
 
-    return months.map((month) => ({
-      month,
-      expenses: expensesBy.get(month) ?? [],
-      debts: debtsBy.get(month) ?? [],
-      subscriptions: subscriptions.get(month) ?? [],
-      cards: cards?.get(month) ?? null,
-      incomes: incomesBy.get(month) ?? [],
-      supplies: suppliesBy.get(month) ?? [],
-    }));
+    return months.map((month) => {
+      const data = {
+        expenses: expensesBy.get(month) ?? [],
+        debts: debtsBy.get(month) ?? [],
+        subscriptions: subscriptions.get(month) ?? [],
+        cards: cards?.get(month) ?? null,
+        incomes: incomesBy.get(month) ?? [],
+        supplies: suppliesBy.get(month) ?? [],
+      };
+      return { month, ...data, remaining: remainingOf(data) };
+    });
   }
 }

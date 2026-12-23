@@ -1,6 +1,7 @@
 import { prisma } from "../lib/prisma.js";
 import { monthFilter } from "../utils/month.js";
 import {
+  assertCardLimit,
   creditCardSummarySelect,
   resolveCreditCardId,
 } from "./CreditCardService.js";
@@ -45,6 +46,15 @@ export class ExpenseService {
       memberId,
       data.creditCardId,
     );
+    if (creditCardId) {
+      await assertCardLimit(
+        houseId,
+        memberId,
+        creditCardId,
+        data.billingMonth,
+        data.amount,
+      );
+    }
     let finalStatus = data.status;
     if (data.paidByMemberId && data.status === "pending") {
       finalStatus = "paid_by_member";
@@ -119,6 +129,26 @@ export class ExpenseService {
       data.creditCardId,
       current.creditCardId,
     );
+
+    // Só confere o limite se a conta passar a pesar mais no cartão: marcar
+    // como paga ou trocar o nome não pode travar num cartão cheio.
+    const nextCardId =
+      creditCardId === undefined ? current.creditCardId : creditCardId;
+    const nextAmount = data.amount ?? Number(current.amount);
+    if (
+      nextCardId &&
+      (nextCardId !== current.creditCardId ||
+        nextAmount > Number(current.amount))
+    ) {
+      await assertCardLimit(
+        houseId,
+        memberId,
+        nextCardId,
+        data.billingMonth ?? current.billingMonth,
+        nextAmount,
+        [id],
+      );
+    }
 
     return prisma.expense.update({
       where: { id },

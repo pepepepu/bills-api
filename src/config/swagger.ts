@@ -1,3 +1,5 @@
+import { SUPPLY_CATEGORIES } from "../schemas/supply.schema.js";
+
 export const swaggerDocument = {
   openapi: "3.0.0",
   info: {
@@ -196,16 +198,26 @@ export const swaggerDocument = {
         required: ["itemName", "category", "billingMonth"],
         properties: {
           itemName: { type: "string", example: "Detergente Neutro" },
-          category: { type: "string", example: "Limpeza" },
+          category: {
+            type: "string",
+            enum: [...SUPPLY_CATEGORIES],
+            example: "Limpeza",
+          },
           estimatedCost: { type: "number", example: 3.5 },
           actualCost: { type: "number", example: 0 },
           isPurchased: { type: "boolean", example: false },
           billingMonth: { type: "string", example: "2026-10" },
           paymentMethod: {
             type: "string",
-            enum: ["cash", "voucher"],
+            enum: ["cash", "voucher", "card"],
             example: "cash",
-            description: "cash = dinheiro; voucher = vale.",
+            description: "cash = dinheiro; voucher = vale; card = cartão.",
+          },
+          creditCardId: {
+            type: "string",
+            format: "uuid",
+            nullable: true,
+            description: "Obrigatório com paymentMethod = card.",
           },
         },
       },
@@ -759,6 +771,17 @@ export const swaggerDocument = {
         },
       },
     },
+    "/api/supplies/categories": {
+      get: {
+        tags: ["Lista de Compras"],
+        summary: "Categorias aceitas (opções do select)",
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: { description: "Lista de nomes" },
+          401: { description: "Não autorizado" },
+        },
+      },
+    },
     "/api/supplies/{id}": {
       get: {
         tags: ["Lista de Compras"],
@@ -1128,6 +1151,7 @@ export const swaggerDocument = {
         parameters: [
           { name: "month", in: "query", schema: { type: "string", example: "12" } },
           { name: "year", in: "query", schema: { type: "integer", example: 2026 } },
+          { name: "available", in: "query", schema: { type: "boolean" }, description: "true = só cartões com limite disponível no mês." },
         ],
         responses: { 200: { description: "Lista de cartões" }, 401: { description: "Não autorizado" } },
       },
@@ -1156,7 +1180,7 @@ export const swaggerDocument = {
         tags: ["Resumo"],
         summary: "Dados de vários meses numa resposta (Home e Previsões)",
         description:
-          "Para cada mês devolve expenses, debts, subscriptions, cards (o mesmo de /credit-cards/summary, ou null), incomes (scope=available) e supplies, no mesmo formato das rotas individuais.",
+          "Para cada mês devolve expenses, debts, subscriptions, cards (o mesmo de /credit-cards/summary, ou null), incomes (scope=available) e supplies, no mesmo formato das rotas individuais, mais remaining: { cash, cardLimit, total } (Restante do mês).",
         security: [{ bearerAuth: [] }],
         parameters: [
           {

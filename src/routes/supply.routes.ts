@@ -9,6 +9,9 @@ supplyRoutes.use(ensureAuthenticated);
 
 supplyRoutes.post("/", (req, res) => supplyController.create(req, res));
 supplyRoutes.get("/", (req, res) => supplyController.list(req, res));
+supplyRoutes.get("/categories", (req, res) =>
+  supplyController.categories(req, res),
+);
 supplyRoutes.get("/:id", (req, res) => supplyController.getById(req, res));
 supplyRoutes.put("/:id", (req, res) => supplyController.update(req, res));
 supplyRoutes.patch("/:id/toggle", (req, res) =>

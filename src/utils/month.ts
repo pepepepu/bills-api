@@ -50,13 +50,6 @@ export const toMonthKey = (year: number, month: number) =>
 export const monthOfDate = (date: Date) =>
   toMonthKey(date.getUTCFullYear(), date.getUTCMonth() + 1);
 
-export const countMonths = (from: string, to: string) => {
-  if (from > to) return 0;
-  const [fy, fm] = from.split("-").map(Number);
-  const [ty, tm] = to.split("-").map(Number);
-  return (ty - fy) * 12 + (tm - fm) + 1;
-};
-
 /** Filtro do Prisma para um mês ("2026-11") ou vários (`in`). */
 export const monthFilter = (month: string | string[]) =>
   Array.isArray(month) ? { in: month } : month;

@@ -1,4 +1,22 @@
 import { z } from "zod";
+import { creditCardIdField } from "./creditCard.schema.js";
+
+/** Opções do select de categoria, na ordem em que aparecem. */
+export const SUPPLY_CATEGORIES = [
+  "Mercado",
+  "Feira",
+  "Açougue",
+  "Padaria",
+  "Bebidas",
+  "Limpeza",
+  "Higiene",
+  "Farmácia",
+  "Pets",
+  "Casa",
+  "Outros",
+] as const;
+
+const paymentMethod = z.enum(["cash", "voucher", "card"]);
 
 export const createSupplySchema = z.object({
   itemName: z.string().trim().min(1).max(80),
@@ -7,8 +25,9 @@ export const createSupplySchema = z.object({
   actualCost: z.number().nonnegative().default(0),
   isPurchased: z.boolean().default(false),
   billingMonth: z.string().regex(/^\d{4}-\d{2}$/),
-  /** Pago em dinheiro ou com vale. */
-  paymentMethod: z.enum(["cash", "voucher"]).default("cash"),
+  /** Dinheiro, vale ou cartão. Sem informar: cartão se vier creditCardId. */
+  paymentMethod: paymentMethod.optional(),
+  creditCardId: creditCardIdField,
 });
 
 export const updateSupplySchema = z.object({
@@ -21,7 +40,12 @@ export const updateSupplySchema = z.object({
     .string()
     .regex(/^\d{4}-\d{2}$/)
     .optional(),
-  paymentMethod: z.enum(["cash", "voucher"]).optional(),
+  paymentMethod: paymentMethod.optional(),
+  creditCardId: creditCardIdField,
+});
+
+export const toggleSupplySchema = z.object({
+  actualCost: z.number().nonnegative().optional().nullable(),
 });
 
 export type CreateSupplyInput = z.infer<typeof createSupplySchema>;

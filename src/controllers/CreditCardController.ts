@@ -48,6 +48,7 @@ export class CreditCardController {
         user.houseId,
         user.memberId,
         resolveMonth(req.query),
+        req.query.available === "true",
       );
       return res.status(200).json(items);
     } catch (error: unknown) {

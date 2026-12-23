@@ -5,7 +5,6 @@ import {
   UpdateCreditCardInput,
 } from "../schemas/creditCard.schema.js";
 import {
-  countMonths,
   dateInCycle,
   monthOfDate,
   toMonthKey,
@@ -58,6 +57,18 @@ type LinkedSubscription = {
   billingDay: number;
   startMonth: string;
   endMonth: string | null;
+  /** Meses marcados como pagos: só eles entram na fatura. */
+  payments: { billingMonth: string }[];
+};
+
+type LinkedSupply = {
+  id: string;
+  creditCardId: string | null;
+  itemName: string;
+  category: string;
+  estimatedCost: unknown;
+  actualCost: unknown;
+  billingMonth: string;
 };
 
 const round = (n: number) => Math.round(n * 100) / 100;
@@ -79,18 +90,29 @@ const serializePayment = (p: PaymentRow) => ({
   createdAt: p.createdAt.toISOString(),
 });
 
-const isActiveIn = (s: LinkedSubscription, month: string) =>
-  s.startMonth <= month && (!s.endMonth || s.endMonth >= month);
+const isActiveIn = (
+  s: { startMonth: string; endMonth: string | null },
+  month: string,
+) => s.startMonth <= month && (!s.endMonth || s.endMonth >= month);
+
+/** Assinatura só vira cobrança do cartão no mês em que foi marcada como paga. */
+const isChargedIn = (s: LinkedSubscription, month: string) =>
+  isActiveIn(s, month) && s.payments.some((p) => p.billingMonth === month);
 
 const subscriptionCharges = (
   s: LinkedSubscription,
   fromMonth: string,
   toMonth: string,
-) => {
-  const start = s.startMonth > fromMonth ? s.startMonth : fromMonth;
-  const end = s.endMonth && s.endMonth < toMonth ? s.endMonth : toMonth;
-  return countMonths(start, end);
-};
+) =>
+  s.payments.filter(
+    ({ billingMonth: m }) =>
+      m >= fromMonth && m <= toMonth && isActiveIn(s, m),
+  ).length;
+
+const formatBRL = (value: number) =>
+  new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(
+    value,
+  );
 
 export async function assertCreditCardOwner(
   houseId: string,
@@ -120,6 +142,94 @@ export async function resolveCreditCardId(
   return next;
 }
 
+/** Valor de uma compra: o gasto real ou, sem ele, o previsto. */
+export const supplyCost = (s: { actualCost: unknown; estimatedCost: unknown }) =>
+  Number(s.actualCost) || Number(s.estimatedCost);
+
+/**
+ * O cartão pode ser de outro morador (conta da casa editada por outra pessoa).
+ * Nesse caso as mensagens não mostram os valores do cartão.
+ */
+async function findHouseCard(houseId: string, creditCardId: string) {
+  const card = await prisma.creditCard.findFirst({
+    where: { id: creditCardId, houseId },
+    select: { id: true, memberId: true, limit: true },
+  });
+  if (!card) {
+    throw new Error("Cartão de crédito não encontrado.");
+  }
+  return card;
+}
+
+/**
+ * Bloqueia conta, dívida ou compra maior que o limite livre do cartão no mês.
+ * `ignoreIds`: itens já lançados que o novo valor substitui (edição).
+ */
+export async function assertCardLimit(
+  houseId: string,
+  viewerId: string,
+  creditCardId: string,
+  month: string,
+  amount: number,
+  ignoreIds: string[] = [],
+) {
+  const card = await findHouseCard(houseId, creditCardId);
+  const available = await new CreditCardService().availableLimit(
+    houseId,
+    card.memberId,
+    card.id,
+    month,
+    ignoreIds,
+  );
+  if (round(amount) <= available) return;
+  throw new Error(
+    card.memberId === viewerId
+      ? `Limite insuficiente: o valor é ${formatBRL(amount)} e o cartão tem ${formatBRL(available)} disponível.`
+      : "Limite insuficiente no cartão desta cobrança.",
+  );
+}
+
+/**
+ * Bloqueia a assinatura que não cabe no limite do cartão junto com as outras
+ * já cadastradas nele (pagas ou não). Só somam as que cobram no mesmo mês:
+ * vale o mês mais cheio dentro do período da nova.
+ */
+export async function assertCardFitsSubscription(
+  houseId: string,
+  viewerId: string,
+  creditCardId: string,
+  next: { amount: number; startMonth: string; endMonth: string | null },
+  ignoreId?: string,
+) {
+  const card = await findHouseCard(houseId, creditCardId);
+  const others = await prisma.subscription.findMany({
+    where: {
+      houseId,
+      creditCardId,
+      ...(ignoreId ? { id: { not: ignoreId } } : {}),
+    },
+    select: { amount: true, startMonth: true, endMonth: true },
+  });
+
+  // O total só sobe quando alguma começa: basta olhar esses meses.
+  const months = [
+    next.startMonth,
+    ...others.map((s) => s.startMonth).filter((m) => isActiveIn(next, m)),
+  ];
+  const registered = Math.max(
+    ...months.map((m) =>
+      sum(others.filter((s) => isActiveIn(s, m)).map((s) => Number(s.amount))),
+    ),
+  );
+  const limit = Number(card.limit);
+  if (round(registered + next.amount) <= limit) return;
+  throw new Error(
+    card.memberId === viewerId
+      ? `As assinaturas deste cartão já somam ${formatBRL(registered)} de ${formatBRL(limit)} de limite. Esta, de ${formatBRL(next.amount)}, não cabe.`
+      : "Esta assinatura não cabe no limite do cartão.",
+  );
+}
+
 export class CreditCardService {
   private async load(
     houseId: string,
@@ -140,7 +250,10 @@ export class CreditCardService {
     memberId: string,
     months: string[],
     id?: string,
+    /** Itens que não contam no limite (ex.: a conta que está sendo editada). */
+    ignoreIds: string[] = [],
   ) {
+    const ignored = new Set(ignoreIds);
     const cards = await prisma.creditCard.findMany({
       where: { houseId, memberId, ...(id ? { id } : {}) },
       orderBy: { createdAt: "asc" },
@@ -159,7 +272,7 @@ export class CreditCardService {
     const month = [...months].sort()[months.length - 1];
     const [year, monthNumber] = month.split("-").map(Number);
 
-    const [expenses, debts, subscriptions, payments, viewer] =
+    const [expenses, debts, subscriptions, supplies, payments, viewer] =
       await Promise.all([
         prisma.expense.findMany({
           where: { houseId, creditCardId: { in: ids }, billingMonth: { lte: month } },
@@ -179,7 +292,6 @@ export class CreditCardService {
           where: {
             houseId,
             creditCardId: { in: ids },
-            status: { not: "rolled_over" },
           },
           select: {
             id: true,
@@ -211,8 +323,31 @@ export class CreditCardService {
             billingDay: true,
             startMonth: true,
             endMonth: true,
+            payments: {
+              where: { billingMonth: { lte: month } },
+              select: { billingMonth: true },
+            },
           },
           orderBy: { billingDay: "asc" },
+        }),
+        // Item só planejado (não comprado) ainda não é gasto no cartão.
+        prisma.supplyChecklist.findMany({
+          where: {
+            houseId,
+            creditCardId: { in: ids },
+            isPurchased: true,
+            billingMonth: { lte: month },
+          },
+          select: {
+            id: true,
+            creditCardId: true,
+            itemName: true,
+            category: true,
+            estimatedCost: true,
+            actualCost: true,
+            billingMonth: true,
+          },
+          orderBy: { itemName: "asc" },
         }),
         prisma.creditCardPayment.findMany({
           where: {
@@ -232,11 +367,22 @@ export class CreditCardService {
 
     const cycleStartDay = viewer?.cycleStartDay ?? 1;
 
+    // Item ignorado vale zero em vez de sumir: a parcela continua marcando o
+    // começo da compra parcelada.
+    const countedExpenses = expenses.map((e) =>
+      ignored.has(e.id) ? { ...e, amount: 0 } : e,
+    );
+    const countedDebts = debts.map((d) =>
+      ignored.has(d.id) ? { ...d, amount: 0 } : d,
+    );
+    const countedSupplies = supplies.filter((s) => !ignored.has(s.id));
+
     // Mesmos filtros das consultas acima, aplicados a cada mês.
     return new Map(
       months.map((m) => {
         const [y, mn] = m.split("-").map(Number);
-        const monthExpenses = expenses.filter((e) => e.billingMonth <= m);
+        const monthExpenses = countedExpenses.filter((e) => e.billingMonth <= m);
+        const monthSupplies = countedSupplies.filter((s) => s.billingMonth <= m);
         const monthSubscriptions = subscriptions.filter(
           (s) => s.startMonth <= m,
         );
@@ -251,8 +397,9 @@ export class CreditCardService {
               m,
               cycleStartDay,
               monthExpenses.filter((e) => e.creditCardId === card.id),
-              debts.filter((d) => d.creditCardId === card.id),
+              countedDebts.filter((d) => d.creditCardId === card.id),
               monthSubscriptions.filter((s) => s.creditCardId === card.id),
+              monthSupplies.filter((s) => s.creditCardId === card.id),
               monthPayments.filter((p) => p.creditCardId === card.id),
             ),
           ),
@@ -269,10 +416,14 @@ export class CreditCardService {
     expenses: LinkedExpense[],
     debts: LinkedDebt[],
     subscriptions: LinkedSubscription[],
+    supplies: LinkedSupply[],
     payments: PaymentRow[],
   ) {
     const startMonth = monthOfDate(card.createdAt);
 
+    // Parcela rolada não soma, mas ainda marca quando a compra começou: sem
+    // isso, rolar a primeira parcela liberaria o limite da compra inteira.
+    const activeDebts = debts.filter((d) => d.status !== "rolled_over");
     const groupStart = new Map<string, string>();
     for (const d of debts) {
       if (!d.installmentGroupId) continue;
@@ -289,7 +440,7 @@ export class CreditCardService {
     );
 
     const consumedDebts = sum(
-      debts
+      activeDebts
         .filter((d) => {
           const start = d.installmentGroupId
             ? (groupStart.get(d.installmentGroupId) ?? d.targetMonth)
@@ -305,6 +456,10 @@ export class CreditCardService {
       ),
     );
 
+    const consumedSupplies = sum(
+      supplies.filter((s) => s.billingMonth >= startMonth).map(supplyCost),
+    );
+
     const totalPaid = sum(payments.map((p) => Number(p.amount)));
     const limit = Number(card.limit);
     const initialUsedLimit = Number(card.initialUsedLimit);
@@ -315,22 +470,25 @@ export class CreditCardService {
         initialUsedLimit +
           consumedExpenses +
           consumedDebts +
-          consumedSubscriptions -
+          consumedSubscriptions +
+          consumedSupplies -
           totalPaid,
       ),
     );
 
     const monthExpenses = expenses.filter((e) => e.billingMonth === month);
-    const monthDebts = debts.filter((d) => d.targetMonth === month);
+    const monthDebts = activeDebts.filter((d) => d.targetMonth === month);
     const monthSubscriptions = subscriptions.filter((s) =>
-      isActiveIn(s, month),
+      isChargedIn(s, month),
     );
+    const monthSupplies = supplies.filter((s) => s.billingMonth === month);
     const monthPayments = payments.filter((p) => monthKeyOf(p) === month);
 
     const monthlyInvoice = sum([
       ...monthExpenses.map((e) => Number(e.amount)),
       ...monthDebts.map((d) => Number(d.amount)),
       ...monthSubscriptions.map((s) => Number(s.amount)),
+      ...monthSupplies.map(supplyCost),
     ]);
     const monthlyPaid = sum(monthPayments.map((p) => Number(p.amount)));
 
@@ -383,13 +541,45 @@ export class CreditCardService {
           startMonth: s.startMonth,
           endMonth: s.endMonth,
         })),
+        supplies: monthSupplies.map((s) => ({
+          id: s.id,
+          title: s.itemName,
+          amount: supplyCost(s),
+          category: s.category,
+          billingMonth: s.billingMonth,
+        })),
       },
       payments: monthPayments.map(serializePayment),
     };
   }
 
-  async list(houseId: string, memberId: string, month: string) {
-    return this.load(houseId, memberId, month);
+  /** Com onlyAvailable, só os cartões que ainda têm limite no mês. */
+  async list(
+    houseId: string,
+    memberId: string,
+    month: string,
+    onlyAvailable = false,
+  ) {
+    const cards = await this.load(houseId, memberId, month);
+    return onlyAvailable ? cards.filter((c) => c.availableLimit > 0) : cards;
+  }
+
+  /** Limite livre do cartão no mês, sem contar os itens de `ignoreIds`. */
+  async availableLimit(
+    houseId: string,
+    ownerId: string,
+    id: string,
+    month: string,
+    ignoreIds: string[],
+  ) {
+    const byMonth = await this.loadMany(
+      houseId,
+      ownerId,
+      [month],
+      id,
+      ignoreIds,
+    );
+    return byMonth.get(month)?.[0]?.availableLimit ?? 0;
   }
 
   async getById(houseId: string, memberId: string, id: string, month: string) {
@@ -466,6 +656,12 @@ export class CreditCardService {
               title: s.title,
               amount: s.amount,
             })),
+            ...c.items.supplies.map((s) => ({
+              kind: "supply" as const,
+              id: s.id,
+              title: s.title,
+              amount: s.amount,
+            })),
           ],
         })),
       linkedItemIds: {
@@ -474,6 +670,7 @@ export class CreditCardService {
         subscriptions: cards.flatMap((c) =>
           c.items.subscriptions.map((s) => s.id),
         ),
+        supplies: cards.flatMap((c) => c.items.supplies.map((s) => s.id)),
       },
     };
   }
@@ -537,6 +734,11 @@ export class CreditCardService {
       prisma.subscription.updateMany({
         where: { creditCardId: id },
         data: { creditCardId: null },
+      }),
+      // Sem o cartão, a compra volta a contar como dinheiro.
+      prisma.supplyChecklist.updateMany({
+        where: { creditCardId: id },
+        data: { creditCardId: null, paymentMethod: "cash" },
       }),
       prisma.creditCard.delete({ where: { id } }),
     ]);

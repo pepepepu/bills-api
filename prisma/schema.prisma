@@ -128,19 +128,23 @@ model Debt {
 }
 
 model SupplyChecklist {
-  id            String  @id @default(uuid())
+  id            String      @id @default(uuid())
   houseId       String
-  house         House   @relation(fields: [houseId], references: [id], onDelete: Cascade)
+  house         House       @relation(fields: [houseId], references: [id], onDelete: Cascade)
   itemName      String
   category      String
-  estimatedCost Decimal @default(0.00) @db.Decimal(12, 2)
-  actualCost    Decimal @default(0.00) @db.Decimal(12, 2)
-  isPurchased   Boolean @default(false)
+  estimatedCost Decimal     @default(0.00) @db.Decimal(12, 2)
+  actualCost    Decimal     @default(0.00) @db.Decimal(12, 2)
+  isPurchased   Boolean     @default(false)
   billingMonth  String
-  /// Como foi pago: "cash" (dinheiro) ou "voucher" (vale).
-  paymentMethod String  @default("cash")
+  /// Como foi pago: "cash" (dinheiro), "voucher" (vale) ou "card" (cartão).
+  paymentMethod String      @default("cash")
+  /// Só com paymentMethod = "card". Entra na fatura quando isPurchased.
+  creditCardId  String?
+  creditCard    CreditCard? @relation(fields: [creditCardId], references: [id], onDelete: SetNull)
 
   @@index([houseId, billingMonth])
+  @@index([creditCardId])
 }
 
 model Income {
@@ -262,6 +266,7 @@ model CreditCard {
   expenses         Expense[]
   debts            Debt[]
   subscriptions    Subscription[]
+  supplies         SupplyChecklist[]
 
   @@index([houseId, memberId])
 }

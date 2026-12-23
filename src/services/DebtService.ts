@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { prisma } from "../lib/prisma.js";
 import {
+  assertCardLimit,
   creditCardSummarySelect,
   resolveCreditCardId,
 } from "./CreditCardService.js";
@@ -46,6 +47,18 @@ export class DebtService {
     const dueDate = data.dueDate ? new Date(data.dueDate) : null;
     const n = data.installmentNumber ?? null;
     const t = data.installmentTotal ?? null;
+
+    // A compra parcelada ocupa o limite com todas as parcelas que faltam.
+    if (creditCardId) {
+      const installments = n && t ? t - n + 1 : 1;
+      await assertCardLimit(
+        houseId,
+        memberId,
+        creditCardId,
+        data.targetMonth,
+        data.amount * installments,
+      );
+    }
 
     if (!n || !t) {
       return prisma.debt.create({
@@ -135,6 +148,13 @@ export class DebtService {
       data.creditCardId,
       current.creditCardId,
     );
+    await this.assertUpdateFitsCard(
+      houseId,
+      memberId,
+      current,
+      data,
+      creditCardId,
+    );
 
     const shared = {
       debtorMemberId,
@@ -183,6 +203,57 @@ export class DebtService {
     ]);
 
     return updated;
+  }
+
+  /**
+   * Confere o limite só se a dívida passar a pesar mais no cartão (trocou de
+   * cartão ou aumentou). Soma as parcelas seguintes em aberto, porque elas
+   * recebem a mesma mudança.
+   */
+  private async assertUpdateFitsCard(
+    houseId: string,
+    memberId: string,
+    current: Awaited<ReturnType<DebtService["getById"]>>,
+    data: UpdateDebtInput,
+    creditCardId: string | null | undefined,
+  ) {
+    const nextCardId =
+      creditCardId === undefined ? current.creditCardId : creditCardId;
+    if (!nextCardId) return;
+    if ((data.status ?? current.status) === "rolled_over") return;
+    if (nextCardId === current.creditCardId && data.amount === undefined) return;
+
+    const following =
+      current.installmentGroupId && current.installmentNumber != null
+        ? await prisma.debt.findMany({
+            where: {
+              houseId,
+              installmentGroupId: current.installmentGroupId,
+              installmentNumber: { gt: current.installmentNumber },
+              status: { notIn: ["paid", "rolled_over"] },
+            },
+            select: { id: true, amount: true, creditCardId: true },
+          })
+        : [];
+    const affected = [current, ...following];
+    const before = affected
+      .filter((d) => d.creditCardId === nextCardId)
+      .reduce((acc, d) => acc + Number(d.amount), 0);
+    const after =
+      data.amount !== undefined
+        ? data.amount * affected.length
+        : affected.reduce((acc, d) => acc + Number(d.amount), 0);
+    // Meio centavo de folga para a soma de decimais.
+    if (after <= before + 0.005) return;
+
+    await assertCardLimit(
+      houseId,
+      memberId,
+      nextCardId,
+      data.targetMonth ?? current.targetMonth,
+      after,
+      affected.map((d) => d.id),
+    );
   }
 
   async postpone(
