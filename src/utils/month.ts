@@ -28,6 +28,43 @@ export const dateInCycle = (month: string, day: number, startDay = 1) =>
     ? dateInMonth(shiftMonth(month, -1), day)
     : dateInMonth(month, day);
 
+const dayKey = (date: Date) => date.toISOString().slice(0, 10);
+
+const localDayKey = (date: Date) =>
+  new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+
+/**
+ * Mês da fatura em que cai uma compra feita na janela `month`. A partir do dia
+ * de fechamento, ela vai para a fatura seguinte. Data fora da janela (compra
+ * de outro mês lançada agora) não diz quando foi a compra: fica em `month`.
+ */
+export const invoiceMonthOf = (
+  month: string,
+  purchasedAt: Date | null,
+  card: { closingDay: number; dueDay: number },
+  startDay = 1,
+) => {
+  if (!purchasedAt) return month;
+  const next = shiftMonth(month, 1);
+  const day = localDayKey(purchasedAt);
+  const inCycle =
+    day >= dayKey(dateInCycle(month, startDay, startDay)) &&
+    day < dayKey(dateInCycle(next, startDay, startDay));
+  if (!inCycle) return month;
+
+  const dueMonth = monthOfDate(dateInCycle(month, card.dueDay, startDay));
+  const closing = dateInMonth(
+    card.closingDay < card.dueDay ? dueMonth : shiftMonth(dueMonth, -1),
+    card.closingDay,
+  );
+  return day >= dayKey(closing) ? next : month;
+};
+
 /** Data (meio-dia UTC) do dia `day` em "2026-11", limitada ao fim do mês. */
 export const dateInMonth = (month: string, day: number) => {
   const [y, m] = month.split("-").map(Number);

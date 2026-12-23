@@ -6,6 +6,7 @@ import {
 } from "../schemas/creditCard.schema.js";
 import {
   dateInCycle,
+  invoiceMonthOf,
   monthOfDate,
   toMonthKey,
 } from "../utils/month.js";
@@ -123,6 +124,14 @@ function runningBalance(
     )
     .reduce((owed, e) => Math.max(0, round(owed + e.amount)), initial);
 }
+
+const serializeSupply = (s: LinkedSupply) => ({
+  id: s.id,
+  title: s.itemName,
+  amount: supplyCost(s),
+  category: s.category,
+  billingMonth: s.billingMonth,
+});
 
 const formatBRL = (value: number) =>
   new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(
@@ -451,6 +460,9 @@ export class CreditCardService {
       }
     }
 
+    const invoiceMonth = (s: LinkedSupply) =>
+      invoiceMonthOf(s.billingMonth, s.purchasedAt, card, cycleStartDay);
+
     // `month` é o da fatura; `limitMonth`, o mês em que ocupa o limite.
     const charges = [
       ...expenses.map((e) => ({
@@ -481,8 +493,9 @@ export class CreditCardService {
             amount: Number(s.amount),
           })),
       ),
+      // Ocupa o limite na hora; a fatura depende do dia de fechamento.
       ...supplies.map((s) => ({
-        month: s.billingMonth,
+        month: invoiceMonth(s),
         limitMonth: s.billingMonth,
         at: s.purchasedAt ?? card.createdAt,
         amount: supplyCost(s),
@@ -503,11 +516,15 @@ export class CreditCardService {
         .map((c) => ({ ...c, month: c.limitMonth })),
       paid,
     );
-    // Falta pagar da fatura do mês, também na ordem dos lançamentos.
-    const monthlyRemaining = runningBalance(
-      0,
-      charges.filter((c) => c.month === month),
-      paid.filter((p) => p.month === month),
+    // Falta pagar da fatura do mês, também na ordem dos lançamentos. Nunca mais
+    // que o devido no cartão: a compra pode ter sido paga antes de fechar.
+    const monthlyRemaining = Math.min(
+      usedLimit,
+      runningBalance(
+        0,
+        charges.filter((c) => c.month === month),
+        paid.filter((p) => p.month === month),
+      ),
     );
 
     const monthExpenses = expenses.filter((e) => e.billingMonth === month);
@@ -515,7 +532,8 @@ export class CreditCardService {
     const monthSubscriptions = subscriptions.filter((s) =>
       isChargedIn(s, month),
     );
-    const monthSupplies = supplies.filter((s) => s.billingMonth === month);
+    const monthSupplies = supplies.filter((s) => invoiceMonth(s) === month);
+    const nextSupplies = supplies.filter((s) => invoiceMonth(s) > month);
     const monthPayments = payments.filter((p) => monthKeyOf(p) === month);
 
     const monthlyInvoice = sum([
@@ -575,14 +593,10 @@ export class CreditCardService {
           startMonth: s.startMonth,
           endMonth: s.endMonth,
         })),
-        supplies: monthSupplies.map((s) => ({
-          id: s.id,
-          title: s.itemName,
-          amount: supplyCost(s),
-          category: s.category,
-          billingMonth: s.billingMonth,
-        })),
+        supplies: monthSupplies.map(serializeSupply),
       },
+      /** Compras de depois do fechamento: entram na fatura seguinte. */
+      nextInvoiceSupplies: nextSupplies.map(serializeSupply),
       payments: monthPayments.map(serializePayment),
     };
   }
