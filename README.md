@@ -1,70 +1,109 @@
+<div align="center">
+ 
+<img src="docs/banner.png" alt="As contas? Deixa com o bills." width="100%" />
+ 
+# bills. API — Motor do Rateio
+### **As contas? Deixa com o bills.**
+ 
+![Runtime](https://img.shields.io/badge/RUNTIME-NODE.JS_20+-363636?style=for-the-badge&labelColor=363636)
+![Banco](https://img.shields.io/badge/BANCO-POSTGRESQL-363636?style=for-the-badge&labelColor=363636)
+![Sessão](https://img.shields.io/badge/SESS%C3%83O-JWT_3H-363636?style=for-the-badge&labelColor=363636)
+![Docs](https://img.shields.io/badge/DOCS-SWAGGER-FF3E9A?style=for-the-badge&labelColor=363636)
+ 
+[Repositório da interface](https://github.com/pepepepu/bills-web) · [Portfólio](https://ippod.vercel.app)
+ 
 <p align="center">
-  <img src="docs/banner.png" alt="As contas? Deixa com o bills." width="100%" />
+  <i>"O motor por trás do bills: faz o rateio da casa, guarda as contas de cada mês e avisa antes do vencimento."</i>
 </p>
-
-<h1 align="center">bills. API</h1>
-
-<p align="center">
-  <strong>As contas? Deixa com o bills.</strong><br />
-  <sub>O motor por trás do bills: faz o rateio da casa, guarda as contas de cada mês e avisa antes do vencimento.</sub>
-</p>
-
-<p align="center">
-  <img alt="Node.js" src="https://img.shields.io/badge/Node.js-20+-363636?style=flat-square&logo=nodedotjs&logoColor=5FA04E" />
-  <img alt="Express 5" src="https://img.shields.io/badge/Express-5-363636?style=flat-square&logo=express&logoColor=white" />
-  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-6-363636?style=flat-square&logo=typescript&logoColor=3178C6" />
-  <img alt="Prisma" src="https://img.shields.io/badge/Prisma-6-363636?style=flat-square&logo=prisma&logoColor=white" />
-  <img alt="PostgreSQL" src="https://img.shields.io/badge/PostgreSQL-Neon-363636?style=flat-square&logo=postgresql&logoColor=4169E1" />
-  <img alt="Zod" src="https://img.shields.io/badge/Zod-4-363636?style=flat-square&logo=zod&logoColor=3E67B1" />
-</p>
-
+ 
+</div>
+ 
 ---
-
-Esta é a API do **bills**, o app que organiza as finanças de uma casa. A interface está em [bills-web](https://github.com/pepepepu/bills-web).
-
-## O que ela cuida
-
-- **Casas e moradores**: quem cria a casa vira o responsável e os outros entram com um código.
-- **O mês inteiro**: entradas, contas, dívidas, assinaturas e compras, sempre organizadas por mês.
-- **A receber**: "quem me deve" e vendas parceladas, visíveis só para quem lançou.
-- **Fechamento do mês**: quanto cada um deveria pagar, quanto pagou e quem acerta com quem.
-- **Lembretes**: um agendador diário manda e-mail antes do vencimento e quando algo atrasa.
-
-## A conta que a planilha errava
-
-O coração do bills é o rateio proporcional à renda:
-
-1. A renda de cada morador no mês é a **renda fixa** mais os **extras** daquele mês.
-2. A fatia de cada um é `renda da pessoa / renda total da casa`.
-3. Essa fatia é aplicada às **contas compartilhadas**. O que é "só meu" fica de fora.
-4. Do valor esperado saem os pagamentos que a pessoa já fez e entram as dívidas individuais.
-5. O resultado vira o status de cada um: **deve à casa**, **a receber** ou **em dia**.
-
-## Segurança
-
-| Proteção | Como |
-| --- | --- |
-| Sessão curta | JWT HS256 com validade de **3 horas** |
-| Senhas | bcrypt, mínimo de 8 caracteres |
-| Força bruta | Limite de tentativas de login e cadastro por IP |
-| Headers e CORS | `helmet` e só o front oficial pode chamar a API |
-| Validação | Zod em toda entrada, com limite de tamanho nos textos |
-| Isolamento | Toda consulta filtra pela casa do usuário e, no que é pessoal, pelo dono |
-| Erros | Detalhes internos ficam no log; o cliente recebe só uma mensagem amigável |
-
-## Arquitetura
-
-Camadas simples e bem separadas: **rotas → controllers → services → Prisma**, com os schemas do Zod validando tudo o que entra e um middleware de JWT na porta.
-
-| | |
-| --- | --- |
-| Runtime | Node.js + Express 5 + TypeScript |
-| Banco | PostgreSQL no Neon, via Prisma (com migrations) |
-| Validação | Zod |
-| Autenticação | JWT + bcrypt |
-| Proteção | helmet + express-rate-limit |
-| E-mail | Brevo, com template próprio |
-| Documentação | Swagger em `/docs` |
-| Hospedagem | Render |
-
-<p align="center"><sub>Feito para nunca mais esquecer um boleto.</sub></p>
+ 
+## 🧾 01. A CONTA QUE A PLANILHA ERRAVA // O PROJETO
+ 
+Esta é a API do **bills.**, o app que organiza as finanças de uma casa. Ela guarda o mês inteiro, calcula quanto cabe a cada morador e avisa quando algo está para vencer. A interface está em [bills-web](https://github.com/pepepepu/bills-web).
+ 
+O coração do projeto é o rateio proporcional à renda: quem ganha mais no mês assume uma fatia maior das contas compartilhadas, e o que é pessoal fica de fora.
+ 
+A arquitetura tem camadas simples e bem separadas: **rotas → controllers → services → Prisma**, com os schemas do Zod validando tudo o que entra e um middleware de JWT na porta.
+ 
+---
+ 
+## ⚡ 02. MOTOR DA CASA // FUNCIONALIDADES
+ 
+* **Casas e Moradores:** Quem cria a casa vira o responsável e os outros entram com um código.
+* **O Mês Inteiro:** Entradas, contas, dívidas, assinaturas e compras, sempre organizadas por mês.
+* **A Receber:** "Quem me deve" e vendas parceladas, visíveis só para quem lançou.
+* **Fechamento do Mês:** Quanto cada um deveria pagar, quanto pagou e quem acerta com quem.
+* **Lembretes:** Um agendador diário manda e-mail antes do vencimento e quando algo atrasa.
+* **Rateio Proporcional à Renda:**
+  1. A renda de cada morador no mês é a **renda fixa** mais os **extras** daquele mês.
+  2. A fatia de cada um é `renda da pessoa / renda total da casa`.
+  3. Essa fatia é aplicada às **contas compartilhadas**. O que é "só meu" fica de fora.
+  4. Do valor esperado saem os pagamentos que a pessoa já fez e entram as dívidas individuais.
+  5. O resultado vira o status de cada um: **deve à casa**, **a receber** ou **em dia**.
+ 
+---
+ 
+## 🎛️ 03. ACESSO & NAVEGAÇÃO
+ 
+| Ação | Como fazer | O que acontece |
+| :--- | :---: | :--- |
+| **Consultar as rotas** | Abrir `/docs` | Documentação da API em Swagger |
+| **Autenticar** | Login com senha de no mínimo 8 caracteres | Sessão JWT válida por 3 horas |
+| **Criar uma casa** | Cadastrar a casa | Quem cria vira o responsável |
+| **Entrar em uma casa** | Informar o código da casa | O morador passa a participar da casa |
+| **Chamar a API pelo navegador** | Usar o front oficial | Outras origens são bloqueadas pelo CORS |
+ 
+---
+ 
+## 🛡️ 04. SEGURANÇA & CUIDADO TÉCNICO
+ 
+1. **Sessão curta:** JWT HS256 com validade de **3 horas**.
+2. **Senhas protegidas:** bcrypt, com mínimo de 8 caracteres.
+3. **Força bruta:** Limite de tentativas de login e cadastro por IP.
+4. **Headers e CORS:** `helmet` ativo e só o front oficial pode chamar a API.
+5. **Validação:** Zod em toda entrada, com limite de tamanho nos textos.
+6. **Casa isolada:** Toda consulta filtra pela casa do usuário e, no que é pessoal, pelo dono.
+7. **Erros sem surpresa:** Detalhes internos ficam no log; o cliente recebe só uma mensagem amigável.
+ 
+---
+ 
+## 🛠️ 05. ESPECIFICAÇÕES TÉCNICAS // TECH STACK
+ 
+* **Core:** Node.js 20+ + Express 5 + TypeScript 6
+* **Banco:** PostgreSQL no Neon, via Prisma 6 (com migrations)
+* **Validação:** Zod 4
+* **Autenticação & Proteção:** JWT + bcrypt + helmet + express-rate-limit
+* **E-mail:** Brevo, com template próprio
+* **Documentação:** Swagger em `/docs`
+* **Deploy:** Render
+ 
+---
+ 
+## 🔒 06. LICENÇA & DIREITOS AUTORAIS
+ 
+Este código e o projeto estão disponíveis apenas para visualização e avaliação de portfólio. **Todos os direitos são reservados a Pedro Paulo (2026).**
+ 
+Sem autorização prévia e por escrito, **não é permitido**:
+ 
+* Copiar, clonar, espelhar ou redistribuir o código, a arquitetura, os templates ou os assets;
+* Modificar ou criar versões derivadas e templates a partir do projeto;
+* Publicar ou hospedar o projeto, no todo ou em parte, para uso pessoal ou comercial.
+ 
+**Pull Requests, issues e contribuições externas não são aceitos.**
+ 
+---
+ 
+<div align="center">
+ 
+**Designed & Engineered by Pedro Paulo (Pepe) in Sergipe, Brazil**  
+`Feito para nunca mais esquecer um boleto.`
+ 
+[![GitHub](https://img.shields.io/badge/GITHUB-pepepepu-FF3E9A?style=flat-square&logo=github&logoColor=white&labelColor=363636)](https://github.com/pepepepu)
+[![LinkedIn](https://img.shields.io/badge/LINKEDIN-pp--oliveira-FF3E9A?style=flat-square&labelColor=363636)](https://www.linkedin.com/in/pp-oliveira/)
+[![E-mail](https://img.shields.io/badge/EMAIL-pedropaulo127oliveira%40gmail.com-FF3E9A?style=flat-square&logo=gmail&logoColor=white&labelColor=363636)](mailto:pedropaulo127oliveira@gmail.com)
+ 
+</div>
+ 
