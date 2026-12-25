@@ -31,6 +31,9 @@ export const localDayKey = (date: Date) =>
     day: "2-digit",
   }).format(date);
 
+export const isPastDue = (dueDate: Date, now = new Date()) =>
+  dayKey(dueDate) < localDayKey(now);
+
 export const cycleMonthOfDay = (day: string, startDay = 1) => {
   const month = day.slice(0, 7);
   return startDay > 1 && day >= dayKey(dateInMonth(month, startDay))

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { calendarDay } from "./calendarDay.js";
 
 export const CREDIT_CARD_BANKS = [
   "nubank",
@@ -41,13 +42,30 @@ export const updateCreditCardSchema = z.object({
   dueDay: day.optional(),
 });
 
-export const createCreditCardPaymentSchema = z.object({
-  amount: money.positive(),
-  month: z.number().int().min(1).max(12),
-  year: z.number().int().min(2000).max(2100),
-  paidAt: z.string().datetime().optional().nullable(),
-  note: z.string().trim().max(200).optional().nullable(),
+const loan = z.object({
+  creditorName: z.string().trim().min(2).max(120),
+  description: z.string().trim().max(120).nullish(),
+  dueDate: calendarDay,
+  creditorPixKey: z.string().trim().max(140).nullish(),
 });
+
+export const createCreditCardPaymentSchema = z
+  .object({
+    amount: money.positive().refine((v) => Number(v.toFixed(2)) === v),
+    month: z.number().int().min(1).max(12),
+    year: z.number().int().min(2000).max(2100),
+    paidAt: z.string().datetime().optional().nullable(),
+    note: z.string().trim().max(200).optional().nullable(),
+    source: z.enum(["own_money", "borrowed"]).default("own_money"),
+    loan: loan.nullish(),
+    idempotencyKey: z.string().trim().min(8).max(100).optional(),
+  })
+  .refine((data) => data.source !== "borrowed" || !!data.loan, {
+    path: ["loan"],
+  })
+  .refine((data) => data.source === "borrowed" || !data.loan, {
+    path: ["loan"],
+  });
 
 export const creditCardIdField = z.string().uuid().optional().nullable();
 

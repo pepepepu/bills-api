@@ -1,20 +1,12 @@
-/**
- * E-mail de lembrete de vencimento no visual do Bills: fundo cinza-claro,
- * cartão branco arredondado, rosa do app e o logo "bills." em serifa.
- * Só tabelas e estilos inline, para funcionar no Gmail, Outlook e Apple Mail.
- */
-
-export type ReminderKind = "expense" | "debt" | "subscription";
+export type ReminderKind = "expense" | "debt" | "subscription" | "card";
 export type ReminderStage = "today" | "soon" | "overdue";
 
 export interface ReminderItem {
   kind: ReminderKind;
   title: string;
   amount: number;
-  /** "2026-12-05" */
   dueDate: string;
   stage: ReminderStage;
-  /** dias até o vencimento (negativo = atrasada) */
   days: number;
 }
 
@@ -22,6 +14,7 @@ const kinds: Record<ReminderKind, { label: string; color: string }> = {
   expense: { label: "Conta", color: "#0A6CF0" },
   debt: { label: "Dívida", color: "#8E3FD1" },
   subscription: { label: "Assinatura", color: "#1E9BB3" },
+  card: { label: "Cartão", color: "#5856D6" },
 };
 
 const sections: {
@@ -32,7 +25,12 @@ const sections: {
 }[] = [
   { stage: "overdue", title: "Atrasadas", color: "#FF3B30", soft: "#FFEDEC" },
   { stage: "today", title: "Vencem hoje", color: "#F2559F", soft: "#FDEAF3" },
-  { stage: "soon", title: "Vencem em breve", color: "#5856D6", soft: "#EEEEFB" },
+  {
+    stage: "soon",
+    title: "Vencem em breve",
+    color: "#5856D6",
+    soft: "#EEEEFB",
+  },
 ];
 
 const brl = (n: number) =>
@@ -67,7 +65,8 @@ export function dueReminderSubject(items: ReminderItem[]) {
     return `Sua conta está vencendo: ${i.title} (${ddmm(i.dueDate)})`;
   }
   if (overdue.length) return `Você tem ${items.length} contas pedindo atenção`;
-  if (today.length) return `${today.length === 1 ? "1 conta vence" : `${today.length} contas vencem`} hoje`;
+  if (today.length)
+    return `${today.length === 1 ? "1 conta vence" : `${today.length} contas vencem`} hoje`;
   return `Suas contas estão vencendo: ${items.length} nos próximos dias`;
 }
 
@@ -158,7 +157,8 @@ export function dueReminderEmail(opts: {
     `Oi, ${first}! ${headline}.`,
     "",
     ...items.map(
-      (i) => `- ${i.title} (${kinds[i.kind].label}): ${brl(i.amount)} · ${when(i)}`,
+      (i) =>
+        `- ${i.title} (${kinds[i.kind].label}): ${brl(i.amount)} · ${when(i)}`,
     ),
     "",
     `Total: ${brl(total)}`,

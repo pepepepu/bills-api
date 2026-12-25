@@ -6,7 +6,7 @@ import {
   ReceivableStatus,
   UpdateReceivableInput,
 } from "../schemas/receivable.schema.js";
-import { shiftDate } from "../utils/month.js";
+import { isPastDue, shiftDate } from "../utils/month.js";
 
 const include = {
   installments: { orderBy: { number: "asc" } },
@@ -18,10 +18,6 @@ type ReceivableWithInstallments = Prisma.ReceivableGetPayload<{
 
 const toCents = (v: number | Prisma.Decimal) => Math.round(Number(v) * 100);
 
-/**
- * Divide o valor em parcelas mensais (2 casas; a última absorve os centavos).
- * As primeiras `paidCount` já nascem pagas.
- */
 const buildInstallments = (
   amount: number,
   total: number,
@@ -39,10 +35,7 @@ const buildInstallments = (
   }));
 };
 
-/** Acrescenta status e totais calculados a partir das parcelas. */
 const withSummary = (r: ReceivableWithInstallments) => {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
   const paid = r.installments.filter((i) => i.paidAt);
   const open = r.installments.filter((i) => !i.paidAt);
   const receivedCents = paid.reduce((s, i) => s + toCents(i.amount), 0);
@@ -50,7 +43,7 @@ const withSummary = (r: ReceivableWithInstallments) => {
 
   let status: ReceivableStatus = "open";
   if (open.length === 0) status = "paid";
-  else if (open.some((i) => i.dueDate < today)) status = "overdue";
+  else if (open.some((i) => isPastDue(i.dueDate))) status = "overdue";
   else if (paid.length > 0) status = "partial";
 
   return {
@@ -65,7 +58,6 @@ const withSummary = (r: ReceivableWithInstallments) => {
 };
 
 export class ReceivableService {
-  /** Só o dono vê os próprios valores a receber. */
   async list(
     houseId: string,
     memberId: string,
@@ -95,7 +87,8 @@ export class ReceivableService {
   }
 
   async create(houseId: string, memberId: string, data: CreateReceivableInput) {
-    const amount = (toCents(data.originalAmount) - toCents(data.discount)) / 100;
+    const amount =
+      (toCents(data.originalAmount) - toCents(data.discount)) / 100;
     const created = await prisma.receivable.create({
       data: {
         houseId,
@@ -124,10 +117,6 @@ export class ReceivableService {
     return withSummary(created);
   }
 
-  /**
-   * Dados descritivos mudam sempre. Valor, desconto, parcelas e 1º vencimento
-   * só mudam se nada foi pago ainda (aí as parcelas são recriadas).
-   */
   async update(
     houseId: string,
     memberId: string,
@@ -137,14 +126,14 @@ export class ReceivableService {
     const current = await this.find(houseId, memberId, id);
     const first = current.installments[0];
 
-    const originalAmount = data.originalAmount ?? Number(current.originalAmount);
+    const originalAmount =
+      data.originalAmount ?? Number(current.originalAmount);
     const discount = data.discount ?? Number(current.discount);
     const total = data.installmentTotal ?? current.installments.length;
     const firstDueDate = data.firstDueDate
       ? new Date(data.firstDueDate)
       : first.dueDate;
 
-    // Reenviar os mesmos valores não conta como mudança.
     const financialChanged =
       toCents(originalAmount) !== toCents(current.originalAmount) ||
       toCents(discount) !== toCents(current.discount) ||
@@ -166,13 +155,17 @@ export class ReceivableService {
 
     const updated = await prisma.$transaction(async (tx) => {
       if (financialChanged) {
-        await tx.receivableInstallment.deleteMany({ where: { receivableId: id } });
+        await tx.receivableInstallment.deleteMany({
+          where: { receivableId: id },
+        });
       }
       return tx.receivable.update({
         where: { id },
         data: {
           ...(data.kind !== undefined ? { kind: data.kind } : {}),
-          ...(data.debtorName !== undefined ? { debtorName: data.debtorName } : {}),
+          ...(data.debtorName !== undefined
+            ? { debtorName: data.debtorName }
+            : {}),
           ...(data.debtorPhone !== undefined
             ? { debtorPhone: data.debtorPhone }
             : {}),
@@ -201,7 +194,6 @@ export class ReceivableService {
     return withSummary(updated);
   }
 
-  /** Dá baixa na parcela ou estorna. */
   async toggleInstallment(
     houseId: string,
     memberId: string,
@@ -218,7 +210,6 @@ export class ReceivableService {
     return this.getById(houseId, memberId, id);
   }
 
-  /** Quita tudo o que está em aberto. */
   async payAll(houseId: string, memberId: string, id: string) {
     await this.find(houseId, memberId, id);
     await prisma.receivableInstallment.updateMany({

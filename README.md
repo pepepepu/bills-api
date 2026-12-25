@@ -33,16 +33,23 @@ A arquitetura tem camadas simples e bem separadas: **rotas → controllers → s
 ## ⚡ 02. MOTOR DA CASA // FUNCIONALIDADES
  
 * **Casas e Moradores:** Quem cria a casa vira o responsável e os outros entram com um código.
-* **O Mês Inteiro:** Entradas, contas, dívidas, assinaturas e compras, sempre organizadas por mês.
+* **O Mês Inteiro:** Entradas, contas, dívidas, assinaturas e gastos, sempre organizados por mês.
+* **Gastos:** Valor, data em que aconteceu, categoria, forma de pagamento e quem pagou, em `/spendings`.
+* **Cartões de Crédito:** Cada lançamento entra na fatura pela data e pelo dia de fechamento. O que é pago a mais vira crédito para a próxima, e assinaturas entram sozinhas no dia da cobrança.
+* **Extrato da Fatura:** Período, vencimento, lançamentos, pagamentos e a conta fechada em centavos inteiros, como `58,98 + 270,56 − 177,38 = 152,16`.
+* **Pagamento com Dinheiro Emprestado:** Abate a fatura sem descontar do dinheiro do mês e já cria a dívida com quem emprestou.
+* **Histórico Preservado:** Mudar o valor ou o cartão de uma assinatura não altera faturas fechadas, e cartão com histórico é arquivado em vez de excluído.
 * **A Receber:** "Quem me deve" e vendas parceladas, visíveis só para quem lançou.
-* **Fechamento do Mês:** Quanto cada um deveria pagar, quanto pagou e quem acerta com quem.
-* **Lembretes:** Um agendador diário manda e-mail antes do vencimento e quando algo atrasa.
+* **Fechamento do Mês:** Em `/settlements`, quanto cada um deveria pagar, quanto pagou e quem acerta com quem.
+* **Lembretes:** Um agendador diário manda e-mail antes do vencimento e quando algo atrasa. O que está no cartão é avisado pela fatura.
 * **Rateio Proporcional à Renda:**
   1. A renda de cada morador no mês é a **renda fixa** mais os **extras** daquele mês.
   2. A fatia de cada um é `renda da pessoa / renda total da casa`.
   3. Essa fatia é aplicada às **contas compartilhadas**. O que é "só meu" fica de fora.
-  4. Do valor esperado saem os pagamentos que a pessoa já fez e entram as dívidas individuais.
-  5. O resultado vira o status de cada um: **deve à casa**, **a receber** ou **em dia**.
+  4. Os **gastos da casa** entram com quem pagou; no cartão, quem pagou é o dono do cartão. Sem pagador informado, o gasto fica fora da divisão e aparece sinalizado.
+  5. As dívidas da casa são divididas na mesma proporção. Dívidas pessoais e empréstimos não entram.
+  6. As partes são distribuídas em centavos e sempre somam o total exato.
+  7. O resultado vira o status de cada um: **deve à casa**, **a receber** ou **em dia**.
  
 ---
  
@@ -54,7 +61,11 @@ A arquitetura tem camadas simples e bem separadas: **rotas → controllers → s
 | **Autenticar** | Login com senha de no mínimo 8 caracteres | Sessão JWT válida por 3 horas |
 | **Criar uma casa** | Cadastrar a casa | Quem cria vira o responsável |
 | **Entrar em uma casa** | Informar o código da casa | O morador passa a participar da casa |
+| **Ver o extrato de uma fatura** | `GET /api/credit-cards/:id/invoices/:month/statement` | Conta completa da fatura do mês |
+| **Repassar uma dívida** | `PATCH /api/debts/:id/rollover` | Vai para o mês seguinte uma única vez |
 | **Chamar a API pelo navegador** | Usar o front oficial | Outras origens são bloqueadas pelo CORS |
+ 
+> As rotas `/supplies` continuam ativas só para compatibilidade e serão retiradas na próxima limpeza. Use `/spendings`.
  
 ---
  
@@ -66,7 +77,9 @@ A arquitetura tem camadas simples e bem separadas: **rotas → controllers → s
 4. **Headers e CORS:** `helmet` ativo e só o front oficial pode chamar a API.
 5. **Validação:** Zod em toda entrada, com limite de tamanho nos textos.
 6. **Casa isolada:** Toda consulta filtra pela casa do usuário e, no que é pessoal, pelo dono.
-7. **Erros sem surpresa:** Detalhes internos ficam no log; o cliente recebe só uma mensagem amigável.
+7. **Renda reservada:** O fechamento e a lista de moradores não mostram a renda nem o e-mail dos outros.
+8. **Sem duplicidade:** Pagamentos aceitam uma chave de envio único, e limite e pagamento são conferidos dentro da mesma transação.
+9. **Erros sem surpresa:** Detalhes internos ficam no log; o cliente recebe só uma mensagem amigável.
  
 ---
  

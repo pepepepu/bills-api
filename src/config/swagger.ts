@@ -110,6 +110,98 @@ export const swaggerDocument = {
           year: { type: "integer", example: 2026 },
           paidAt: { type: "string", format: "date-time" },
           note: { type: "string", example: "Pagamento parcial" },
+          source: {
+            type: "string",
+            enum: ["own_money", "borrowed"],
+            default: "own_money",
+            description:
+              "borrowed abate a fatura sem descontar do dinheiro do mês e cria a dívida informada em loan.",
+          },
+          loan: {
+            type: "object",
+            nullable: true,
+            description:
+              "Obrigatório com source = borrowed. A dívida é pessoal, fica fora do rateio e tem o valor do pagamento.",
+            required: ["creditorName", "dueDate"],
+            properties: {
+              creditorName: { type: "string", example: "João" },
+              description: { type: "string", example: "Ajuda na fatura" },
+              dueDate: { type: "string", format: "date", example: "2027-01-10" },
+              creditorPixKey: { type: "string", example: "joao@pix.com" },
+            },
+          },
+          idempotencyKey: {
+            type: "string",
+            minLength: 8,
+            maxLength: 100,
+            example: "5f0c7c1e-6f0b-4d5c-9b0a-0e6d8f5f2a11",
+            description:
+              "Repetir a mesma chave no mesmo cartão devolve o pagamento já criado, sem duplicar.",
+          },
+        },
+      },
+      InvoiceStatement: {
+        type: "object",
+        description: "Todos os valores terminados em Cents são centavos inteiros.",
+        properties: {
+          creditCardId: { type: "string", format: "uuid" },
+          bank: { type: "string", example: "nubank" },
+          billingMonth: { type: "string", example: "2027-01" },
+          period: {
+            type: "object",
+            properties: {
+              cycleStart: { type: "string", format: "date", example: "2026-11-22" },
+              cycleEnd: { type: "string", format: "date", example: "2026-12-21" },
+            },
+          },
+          dueDate: { type: "string", format: "date", example: "2026-12-28" },
+          status: {
+            type: "string",
+            enum: ["open", "closed", "paid", "covered", "overdue"],
+          },
+          limitCents: { type: "integer", example: 39000 },
+          availableLimitCents: { type: "integer", example: 39000 },
+          groups: {
+            type: "object",
+            description:
+              "spendings, subscriptions, expenses, debts e payments, cada um com totalCents e items.",
+          },
+          summary: {
+            type: "object",
+            properties: {
+              totalCents: { type: "integer", example: 17738 },
+              previousBalanceCents: { type: "integer", example: 0 },
+              creditCarriedInCents: { type: "integer", example: 5898 },
+              paymentsCents: { type: "integer", example: 27056 },
+              laterPaymentsCents: { type: "integer", example: 0 },
+              coveredByInitialLimitCents: { type: "integer", example: 0 },
+              remainingCents: { type: "integer", example: 0 },
+              previousRemainingCents: { type: "integer", example: 0 },
+              creditCarriedOutCents: { type: "integer", example: 15216 },
+              result: {
+                type: "object",
+                properties: {
+                  kind: { type: "string", enum: ["credit", "remaining", "settled"] },
+                  cents: { type: "integer", example: 15216 },
+                },
+              },
+              equation: {
+                type: "string",
+                example: "58,98 + 270,56 − 177,38 = 152,16",
+              },
+              terms: {
+                type: "array",
+                items: {
+                  type: "object",
+                  properties: {
+                    key: { type: "string", example: "payments" },
+                    sign: { type: "integer", enum: [1, -1] },
+                    cents: { type: "integer", example: 27056 },
+                  },
+                },
+              },
+            },
+          },
         },
       },
       ExpenseInput: {
@@ -562,6 +654,8 @@ export const swaggerDocument = {
       get: {
         tags: ["Membros"],
         summary: "Listar membros da mesma casa",
+        description:
+          "Nome e chave Pix de todos. email e monthlyIncome vêm nulos para os outros moradores.",
         security: [{ bearerAuth: [] }],
         responses: {
           200: { description: "Lista de membros cadastrados" },
@@ -812,6 +906,8 @@ export const swaggerDocument = {
       patch: {
         tags: ["Dívidas"],
         summary: "Transferir dívida para o mês seguinte",
+        description:
+          "Repetir para o mesmo mês devolve a dívida já criada; para outro mês responde 409.",
         security: [{ bearerAuth: [] }],
         parameters: [
           {
@@ -844,7 +940,10 @@ export const swaggerDocument = {
     "/api/supplies": {
       get: {
         tags: ["Lista de Compras"],
+        deprecated: true,
         summary: "Listar itens da compra de início de mês",
+        description:
+          "As rotas /supplies serão retiradas na próxima limpeza. Use /spendings.",
         security: [{ bearerAuth: [] }],
         parameters: [
           {
@@ -860,6 +959,7 @@ export const swaggerDocument = {
       },
       post: {
         tags: ["Lista de Compras"],
+        deprecated: true,
         summary: "Adicionar item à lista de compras",
         security: [{ bearerAuth: [] }],
         requestBody: {
@@ -879,6 +979,7 @@ export const swaggerDocument = {
     "/api/supplies/categories": {
       get: {
         tags: ["Lista de Compras"],
+        deprecated: true,
         summary: "Categorias aceitas (opções do select)",
         security: [{ bearerAuth: [] }],
         responses: {
@@ -890,6 +991,7 @@ export const swaggerDocument = {
     "/api/supplies/{id}": {
       get: {
         tags: ["Lista de Compras"],
+        deprecated: true,
         summary: "Buscar item da lista por ID",
         security: [{ bearerAuth: [] }],
         parameters: [
@@ -907,6 +1009,7 @@ export const swaggerDocument = {
       },
       put: {
         tags: ["Lista de Compras"],
+        deprecated: true,
         summary: "Atualizar item da lista",
         security: [{ bearerAuth: [] }],
         parameters: [
@@ -932,6 +1035,7 @@ export const swaggerDocument = {
       },
       delete: {
         tags: ["Lista de Compras"],
+        deprecated: true,
         summary: "Excluir item da lista",
         security: [{ bearerAuth: [] }],
         parameters: [
@@ -951,6 +1055,7 @@ export const swaggerDocument = {
     "/api/supplies/{id}/toggle": {
       patch: {
         tags: ["Lista de Compras"],
+        deprecated: true,
         summary: "Marcar ou desmarcar item como comprado",
         security: [{ bearerAuth: [] }],
         parameters: [
@@ -1254,6 +1359,8 @@ export const swaggerDocument = {
       put: {
         tags: ["Assinaturas"],
         summary: "Atualizar assinatura",
+        description:
+          "Faturas fechadas e meses passados mantêm o valor e o cartão que tinham.",
         security: [{ bearerAuth: [] }],
         parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
         requestBody: {
@@ -1400,6 +1507,7 @@ export const swaggerDocument = {
           { name: "month", in: "query", schema: { type: "string", example: "12" } },
           { name: "year", in: "query", schema: { type: "integer", example: 2026 } },
           { name: "available", in: "query", schema: { type: "boolean" }, description: "true = só cartões com limite disponível no mês." },
+          { name: "archived", in: "query", schema: { type: "boolean" }, description: "true = só os cartões arquivados. Sem ele, só os ativos." },
         ],
         responses: { 200: { description: "Lista de cartões" }, 401: { description: "Não autorizado" } },
       },
@@ -1428,7 +1536,7 @@ export const swaggerDocument = {
         tags: ["Resumo"],
         summary: "Dados de vários meses numa resposta (Home e Previsões)",
         description:
-          "Para cada mês devolve expenses, debts, subscriptions, cards (o mesmo de /credit-cards/summary, ou null), incomes (scope=available) e supplies, no mesmo formato das rotas individuais, mais remaining: { cash, cardLimit, total } (Restante do mês). Gasto no cartão desconta só de cardLimit; cash cai quando a fatura é paga.",
+          "Para cada mês devolve expenses, debts, subscriptions, cards (o mesmo de /credit-cards/summary, ou null), incomes (scope=available) e supplies, no mesmo formato das rotas individuais, mais remaining: { cash, cardLimit, total } (Restante do mês). Gasto no cartão desconta só de cardLimit; cash cai quando a fatura é paga com dinheiro próprio. Itens da casa entram pela parte do morador no rateio; os do cartão de outro morador não descontam. remaining também traz income, outflow (por grupo), openInvoice, borrowedPayments e houseShare (parte do morador nas contas da casa, de 0 a 1).",
         security: [{ bearerAuth: [] }],
         parameters: [
           {
@@ -1467,10 +1575,47 @@ export const swaggerDocument = {
       },
       delete: {
         tags: ["Cartões de Crédito"],
-        summary: "Excluir cartão e desvincular contas, dívidas e assinaturas",
+        summary: "Excluir cartão sem histórico",
+        description: "Com lançamentos ou pagamentos responde 409: use /archive.",
         security: [{ bearerAuth: [] }],
         parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
-        responses: { 200: { description: "Excluído" }, 404: { description: "Não encontrado" } },
+        responses: { 200: { description: "Excluído" }, 404: { description: "Não encontrado" }, 409: { description: "Cartão com histórico" } },
+      },
+    },
+    "/api/credit-cards/{id}/archive": {
+      post: {
+        tags: ["Cartões de Crédito"],
+        summary: "Arquivar cartão",
+        description: "As faturas e os pagamentos continuam contando; o cartão sai das listas e do limite.",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+        responses: { 200: { description: "Cartão atualizado" }, 404: { description: "Não encontrado" }, 409: { description: "Há assinaturas ativas no cartão" } },
+      },
+    },
+    "/api/credit-cards/{id}/unarchive": {
+      post: {
+        tags: ["Cartões de Crédito"],
+        summary: "Desarquivar cartão",
+        description: "O cartão volta para as listas.",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+        responses: { 200: { description: "Cartão atualizado" }, 404: { description: "Não encontrado" } },
+      },
+    },
+    "/api/credit-cards/{id}/invoices/{month}/statement": {
+      get: {
+        tags: ["Cartões de Crédito"],
+        summary: "Extrato completo da fatura",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string" } },
+          { name: "month", in: "path", required: true, schema: { type: "string", example: "2027-01" } },
+        ],
+        responses: {
+          200: { description: "Extrato", content: { "application/json": { schema: { $ref: "#/components/schemas/InvoiceStatement" } } } },
+          400: { description: "Mês inválido" },
+          404: { description: "Cartão não encontrado" },
+        },
       },
     },
     "/api/credit-cards/{id}/payments": {
@@ -1480,13 +1625,14 @@ export const swaggerDocument = {
         security: [{ bearerAuth: [] }],
         parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
         requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/CreditCardPaymentInput" } } } },
-        responses: { 201: { description: "Pagamento registrado" }, 404: { description: "Não encontrado" } },
+        responses: { 200: { description: "Envio repetido: devolve o pagamento já criado" }, 201: { description: "Pagamento registrado" }, 409: { description: "Chave já usada em outro pagamento" }, 404: { description: "Não encontrado" } },
       },
     },
     "/api/credit-cards/{id}/payments/{paymentId}": {
       delete: {
         tags: ["Cartões de Crédito"],
         summary: "Estornar pagamento",
+        description: "Com dinheiro emprestado, exclui também a dívida do empréstimo se ela ainda estiver em aberto.",
         security: [{ bearerAuth: [] }],
         parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }, { name: "paymentId", in: "path", required: true, schema: { type: "string" } }],
         responses: { 200: { description: "Pagamento estornado" }, 404: { description: "Não encontrado" } },
@@ -1496,6 +1642,8 @@ export const swaggerDocument = {
       get: {
         tags: ["Fechamento Mensal"],
         summary: "Consultar balanço do mês, rateio proporcional e dados Pix",
+        description:
+          "Também responde em /api/settlements. Inclui os gastos da casa por quem pagou (no cartão, o dono do cartão). Gastos sem pagador ficam fora da divisão e voltam em spendingsWithoutPayer. As partes somam o total exato, com os centavos que sobram indo para os maiores restos. transfers mostra quem paga a quem; toMemberId nulo é a própria casa. A renda só aparece para o próprio morador.",
         security: [{ bearerAuth: [] }],
         parameters: [
           {
@@ -1507,7 +1655,7 @@ export const swaggerDocument = {
         ],
         responses: {
           200: { description: "Relatório de fechamento calculado com sucesso" },
-          400: { description: "Parâmetro month ausente" },
+          400: { description: "Parâmetro month ausente ou inválido" },
           401: { description: "Não autorizado" },
         },
       },

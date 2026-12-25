@@ -1,5 +1,11 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
-import type { Database } from "../lib/transaction.js";
+import {
+  type Database,
+  type Transaction,
+  inTransaction,
+  lockCards,
+} from "../lib/transaction.js";
 import {
   CreateCreditCardInput,
   CreateCreditCardPaymentInput,
@@ -13,8 +19,11 @@ import {
   sumCents,
   toCents,
 } from "../utils/invoice.js";
+import { HttpError } from "../utils/httpError.js";
 import {
+  currentMonth,
   cycleMonthOf,
+  cycleMonthOfDay,
   dayKey,
   invoiceCycleOf,
   invoiceMonthOf,
@@ -23,7 +32,13 @@ import {
   shiftMonth,
   toMonthKey,
 } from "../utils/month.js";
-import { spentAmount, spentDay } from "../utils/spending.js";
+import {
+  noonOfDay,
+  spendingCategoryOf,
+  spentAmount,
+  spentDay,
+} from "../utils/spending.js";
+import { invoiceStatement } from "./invoiceStatement.js";
 
 export const creditCardSummarySelect = {
   id: true,
@@ -34,9 +49,21 @@ export const creditCardSummarySelect = {
 
 type CardRow = Awaited<ReturnType<typeof prisma.creditCard.findFirstOrThrow>>;
 
-type PaymentRow = Awaited<
-  ReturnType<typeof prisma.creditCardPayment.findFirstOrThrow>
->;
+const paymentInclude = {
+  linkedDebt: {
+    select: {
+      id: true,
+      title: true,
+      creditorName: true,
+      dueDate: true,
+      status: true,
+    },
+  },
+} as const;
+
+type PaymentRow = Prisma.CreditCardPaymentGetPayload<{
+  include: typeof paymentInclude;
+}>;
 
 type LinkedExpense = {
   id: string;
@@ -75,7 +102,15 @@ type LinkedSubscription = {
   startMonth: string;
   endMonth: string | null;
   createdAt: Date;
+  cardLinkedAt: Date | null;
   payments: { billingMonth: string; paidAt: Date }[];
+  charges: {
+    billingMonth: string;
+    amount: unknown;
+    chargedOn: Date;
+    creditCardId: string | null;
+    automatic: boolean;
+  }[];
 };
 
 type LinkedSupply = {
@@ -83,6 +118,7 @@ type LinkedSupply = {
   creditCardId: string | null;
   itemName: string;
   category: string;
+  spendingCategory: string | null;
   estimatedCost: unknown;
   actualCost: unknown;
   amount: unknown;
@@ -105,6 +141,12 @@ const serializePayment = (p: PaymentRow) => ({
   billingMonth: monthKeyOf(p),
   paidAt: p.paidAt.toISOString(),
   note: p.note,
+  source: p.source,
+  linkedDebtId: p.linkedDebtId,
+  linkedDebt: p.linkedDebt && {
+    ...p.linkedDebt,
+    dueDate: p.linkedDebt.dueDate?.toISOString() ?? null,
+  },
   createdAt: p.createdAt.toISOString(),
 });
 
@@ -118,6 +160,8 @@ const serializeSupply = (s: LinkedSupply) => ({
   title: s.itemName,
   amount: spentAmount(s),
   category: s.category,
+  spendingCategory: s.spendingCategory ?? spendingCategoryOf(s.category),
+  spentAt: spentDay(s),
   billingMonth: s.billingMonth,
 });
 
@@ -152,6 +196,11 @@ export async function resolveCreditCardId(
   if (next === null) return null;
   if (next !== current) {
     await assertCreditCardOwner(houseId, memberId, next, db);
+    const archived = await db.creditCard.findFirst({
+      where: { id: next, houseId, isArchived: true },
+      select: { id: true },
+    });
+    if (archived) throw new HttpError(400, "Este cartão está arquivado.");
   }
   return next;
 }
@@ -202,9 +251,10 @@ export async function assertCardFitsSubscription(
   creditCardId: string,
   next: { amount: number; startMonth: string; endMonth: string | null },
   ignoreId?: string,
+  db: Database = prisma,
 ) {
-  const card = await findHouseCard(houseId, creditCardId);
-  const others = await prisma.subscription.findMany({
+  const card = await findHouseCard(houseId, creditCardId, db);
+  const others = await db.subscription.findMany({
     where: {
       houseId,
       creditCardId,
@@ -262,7 +312,12 @@ export class CreditCardService {
     }
 
     if (cards.length === 0) {
-      return new Map(months.map((m) => [m, [] as ReturnType<CreditCardService["compute"]>[]]));
+      return new Map(
+        months.map((m) => [
+          m,
+          [] as ReturnType<CreditCardService["compute"]>[],
+        ]),
+      );
     }
 
     const ids = cards.map((c) => c.id);
@@ -308,7 +363,10 @@ export class CreditCardService {
         this.db.subscription.findMany({
           where: {
             houseId,
-            creditCardId: { in: ids },
+            OR: [
+              { creditCardId: { in: ids } },
+              { charges: { some: { creditCardId: { in: ids } } } },
+            ],
           },
           select: {
             id: true,
@@ -320,8 +378,18 @@ export class CreditCardService {
             startMonth: true,
             endMonth: true,
             createdAt: true,
+            cardLinkedAt: true,
             payments: {
               select: { billingMonth: true, paidAt: true },
+            },
+            charges: {
+              select: {
+                billingMonth: true,
+                amount: true,
+                chargedOn: true,
+                creditCardId: true,
+                automatic: true,
+              },
             },
           },
           orderBy: { billingDay: "asc" },
@@ -337,6 +405,7 @@ export class CreditCardService {
             creditCardId: true,
             itemName: true,
             category: true,
+            spendingCategory: true,
             estimatedCost: true,
             actualCost: true,
             amount: true,
@@ -348,6 +417,7 @@ export class CreditCardService {
         }),
         this.db.creditCardPayment.findMany({
           where: { creditCardId: { in: ids } },
+          include: paymentInclude,
           orderBy: [{ paidAt: "asc" }, { createdAt: "asc" }, { id: "asc" }],
         }),
         this.db.member.findUnique({
@@ -376,7 +446,11 @@ export class CreditCardService {
             cycleStartDay,
             countedExpenses.filter((e) => e.creditCardId === card.id),
             countedDebts.filter((d) => d.creditCardId === card.id),
-            subscriptions.filter((s) => s.creditCardId === card.id),
+            subscriptions.filter(
+              (s) =>
+                s.creditCardId === card.id ||
+                s.charges.some((c) => c.creditCardId === card.id),
+            ),
             countedSupplies.filter((s) => s.creditCardId === card.id),
             payments.filter((p) => p.creditCardId === card.id),
           ),
@@ -454,7 +528,7 @@ export class CreditCardService {
         month: c.invoiceMonth,
         since: c.billingMonth,
         limitMonth: earliest(c.billingMonth, c.invoiceMonth),
-        cents: toCents(c.subscription.amount),
+        cents: toCents(c.amount),
         usesLimit: c.charged,
       })),
       ...supplies.map((s) => ({
@@ -470,7 +544,8 @@ export class CreditCardService {
     const limit = toCents(card.limit);
     const opening = toCents(card.initialUsedLimit);
     const chargedUntil = (until: string) =>
-      opening + sumCents(ledger.filter((c) => c.month <= until).map((c) => c.cents));
+      opening +
+      sumCents(ledger.filter((c) => c.month <= until).map((c) => c.cents));
     const paidUntil = (until: string) =>
       sumCents(
         payments
@@ -532,21 +607,35 @@ export class CreditCardService {
       [
         ...monthExpenses.map((e) => e.amount),
         ...monthDebts.map((d) => d.amount),
-        ...monthSubscriptions.map((c) => c.subscription.amount),
+        ...monthSubscriptions.map((c) => c.amount),
         ...monthSupplies.map(spentAmount),
       ].map(toCents),
     );
     const monthlyPaid = sumCents(monthPayments.map((p) => toCents(p.amount)));
+    const monthlyBorrowed = sumCents(
+      monthPayments
+        .filter((p) => p.source === "borrowed")
+        .map((p) => toCents(p.amount)),
+    );
     const openIn = (matches: (invoiceMonth: string | null) => boolean) =>
       sumCents(pending.filter((i) => matches(i.month)).map((i) => i.cents));
     const monthlyRemaining =
       month < startMonth
-        ? Math.min(monthlyInvoice, openIn((m) => m === null))
+        ? Math.min(
+            monthlyInvoice,
+            openIn((m) => m === null),
+          )
         : openIn((m) => m === month);
     const previousRemaining =
       month < startMonth ? 0 : openIn((m) => m === null || m < month);
 
     const creditCarriedIn = creditAfter(shiftMonth(month, -1));
+    const previousMonth = shiftMonth(month, -1);
+    const previousBalance = Math.max(
+      0,
+      chargedUntil(previousMonth) - paidUntil(previousMonth),
+    );
+    const countedInInvoice = chargedUntil(month) - chargedUntil(previousMonth);
     const cycle = invoiceCycleOf(month, card, cycleStartDay);
 
     return {
@@ -559,6 +648,15 @@ export class CreditCardService {
       dueDay: card.dueDay,
       createdAt: card.createdAt.toISOString(),
       updatedAt: card.updatedAt.toISOString(),
+      isArchived: card.isArchived,
+      archivedAt: card.archivedAt?.toISOString() ?? null,
+      hasHistory:
+        expenses.length +
+          debts.length +
+          subscriptions.length +
+          supplies.length +
+          payments.length >
+        0,
       billingMonth: month,
       dueDate: cycle.dueDate.toISOString(),
       cycleStart: cycle.cycleStart.toISOString(),
@@ -578,8 +676,11 @@ export class CreditCardService {
       creditCarriedIn: fromCents(creditCarriedIn),
       creditCarriedOut: fromCents(creditAfter(month)),
       previousRemaining: fromCents(previousRemaining),
+      previousBalance: fromCents(previousBalance),
+      coveredByInitialLimit: fromCents(monthlyInvoice - countedInInvoice),
       monthlyInvoice: fromCents(monthlyInvoice),
       monthlyPaid: fromCents(monthlyPaid),
+      monthlyPaidBorrowed: fromCents(monthlyBorrowed),
       monthlyRemaining: fromCents(monthlyRemaining),
       monthlyCommitment: fromCents(monthlyPaid + monthlyRemaining),
       items: {
@@ -606,7 +707,7 @@ export class CreditCardService {
         subscriptions: monthSubscriptions.map(({ subscription: s, ...c }) => ({
           id: s.id,
           title: s.title,
-          amount: Number(s.amount),
+          amount: c.amount,
           type: s.type,
           billingDay: s.billingDay,
           startMonth: s.startMonth,
@@ -626,11 +727,12 @@ export class CreditCardService {
           .filter((d) => d.targetMonth === month || debtMonth(d) === month)
           .map((d) => d.id),
         subscriptions: subscriptions
-          .filter(
-            (s) =>
-              isActiveIn(s, month) ||
-              monthSubscriptions.some((c) => c.subscription.id === s.id),
-          )
+          .filter((s) => {
+            const record = s.charges.find((c) => c.billingMonth === month);
+            return record
+              ? record.creditCardId === card.id
+              : s.creditCardId === card.id && isActiveIn(s, month);
+          })
           .map((s) => s.id),
       },
       nextInvoiceSupplies: nextSupplies.map(serializeSupply),
@@ -653,8 +755,11 @@ export class CreditCardService {
     memberId: string,
     month: string,
     onlyAvailable = false,
+    archived = false,
   ) {
-    const cards = await this.load(houseId, memberId, month);
+    const cards = (await this.load(houseId, memberId, month)).filter(
+      (c) => c.isArchived === archived,
+    );
     return onlyAvailable ? cards.filter((c) => c.availableLimit > 0) : cards;
   }
 
@@ -706,18 +811,21 @@ export class CreditCardService {
     cards: ReturnType<CreditCardService["compute"]>[],
     month: string,
   ) {
+    const active = cards.filter((c) => !c.isArchived);
     return {
       billingMonth: month,
-      totalCreditLimit: sum(cards.map((c) => c.limit)),
-      totalCreditUsed: sum(cards.map((c) => c.usedLimit)),
-      totalCreditAvailable: sum(cards.map((c) => c.availableLimit)),
+      totalCreditLimit: sum(active.map((c) => c.limit)),
+      totalCreditUsed: sum(active.map((c) => c.usedLimit)),
+      totalCreditAvailable: sum(active.map((c) => c.availableLimit)),
       totalMonthlyInvoice: sum(cards.map((c) => c.monthlyInvoice)),
       totalMonthlyPaid: sum(cards.map((c) => c.monthlyPaid)),
+      totalMonthlyPaidBorrowed: sum(cards.map((c) => c.monthlyPaidBorrowed)),
       totalMonthlyRemaining: sum(cards.map((c) => c.monthlyRemaining)),
       totalMonthlyCommitment: sum(cards.map((c) => c.monthlyCommitment)),
       cardsSummary: cards.map((c) => ({
         id: c.id,
         bank: c.bank,
+        isArchived: c.isArchived,
         dueDay: c.dueDay,
         dueDate: c.dueDate,
         cycleStart: c.cycleStart,
@@ -733,6 +841,7 @@ export class CreditCardService {
         previousRemaining: c.previousRemaining,
         monthlyInvoice: c.monthlyInvoice,
         monthlyPaid: c.monthlyPaid,
+        monthlyPaidBorrowed: c.monthlyPaidBorrowed,
         monthlyRemaining: c.monthlyRemaining,
         monthlyCommitment: c.monthlyCommitment,
       })),
@@ -830,27 +939,59 @@ export class CreditCardService {
   }
 
   async delete(houseId: string, memberId: string, id: string) {
-    await assertCreditCardOwner(houseId, memberId, id);
-    await prisma.$transaction([
-      prisma.expense.updateMany({
-        where: { creditCardId: id },
-        data: { creditCardId: null },
-      }),
-      prisma.debt.updateMany({
-        where: { creditCardId: id },
-        data: { creditCardId: null },
-      }),
-      prisma.subscription.updateMany({
-        where: { creditCardId: id },
-        data: { creditCardId: null },
-      }),
-      prisma.supplyChecklist.updateMany({
-        where: { creditCardId: id },
-        data: { creditCardId: null, paymentMethod: "cash" },
-      }),
-      prisma.creditCard.delete({ where: { id } }),
-    ]);
+    await inTransaction(async (tx) => {
+      await assertCreditCardOwner(houseId, memberId, id, tx);
+      await tx.$queryRaw`SELECT "id" FROM "CreditCard" WHERE "id" = ${id} FOR UPDATE`;
+      const where = { where: { creditCardId: id } };
+      const history = await Promise.all([
+        tx.expense.count(where),
+        tx.debt.count(where),
+        tx.subscription.count(where),
+        tx.subscriptionCharge.count(where),
+        tx.supplyChecklist.count(where),
+        tx.creditCardPayment.count(where),
+      ]);
+      if (history.some((count) => count > 0)) {
+        throw new HttpError(
+          409,
+          "Este cartão tem histórico e não pode ser excluído. Arquive o cartão para manter as faturas.",
+        );
+      }
+      await tx.creditCard.delete({ where: { id } });
+    });
     return { message: "Cartão de crédito excluído com sucesso." };
+  }
+
+  async setArchived(
+    houseId: string,
+    memberId: string,
+    id: string,
+    isArchived: boolean,
+    month: string,
+  ) {
+    await inTransaction(async (tx) => {
+      await assertCreditCardOwner(houseId, memberId, id, tx);
+      await lockCards(tx, houseId, [id]);
+      if (isArchived) {
+        const subscriptions = await tx.subscription.count({
+          where: {
+            creditCardId: id,
+            OR: [{ endMonth: null }, { endMonth: { gte: currentMonth() } }],
+          },
+        });
+        if (subscriptions > 0) {
+          throw new HttpError(
+            409,
+            "Troque o cartão das assinaturas ativas antes de arquivar.",
+          );
+        }
+      }
+      await tx.creditCard.updateMany({
+        where: { id, isArchived: !isArchived },
+        data: { isArchived, archivedAt: isArchived ? new Date() : null },
+      });
+    });
+    return this.getById(houseId, memberId, id, month);
   }
 
   async addPayment(
@@ -859,18 +1000,56 @@ export class CreditCardService {
     id: string,
     data: CreateCreditCardPaymentInput,
   ) {
-    await assertCreditCardOwner(houseId, memberId, id);
-    const payment = await prisma.creditCardPayment.create({
-      data: {
-        creditCardId: id,
-        houseId,
-        memberId,
-        amount: data.amount,
-        month: data.month,
-        year: data.year,
-        ...(data.paidAt ? { paidAt: new Date(data.paidAt) } : {}),
-        note: data.note || null,
-      },
+    const { payment, repeated } = await inTransaction(async (tx) => {
+      await assertCreditCardOwner(houseId, memberId, id, tx);
+      await lockCards(tx, houseId, [id]);
+      const known = data.idempotencyKey
+        ? await tx.creditCardPayment.findUnique({
+            where: {
+              creditCardId_idempotencyKey: {
+                creditCardId: id,
+                idempotencyKey: data.idempotencyKey,
+              },
+            },
+            include: paymentInclude,
+          })
+        : null;
+      if (known) {
+        const sameRequest =
+          toCents(known.amount) === toCents(data.amount) &&
+          known.month === data.month &&
+          known.year === data.year &&
+          known.source === data.source;
+        if (!sameRequest) {
+          throw new HttpError(
+            409,
+            "Este envio já foi usado em outro pagamento. Abra o formulário de novo.",
+          );
+        }
+        return { payment: known, repeated: true };
+      }
+
+      const linkedDebtId =
+        data.source === "borrowed" && data.loan
+          ? await this.createLoan(tx, houseId, memberId, data.amount, data.loan)
+          : null;
+      const created = await tx.creditCardPayment.create({
+        data: {
+          creditCardId: id,
+          houseId,
+          memberId,
+          amount: data.amount,
+          month: data.month,
+          year: data.year,
+          ...(data.paidAt ? { paidAt: new Date(data.paidAt) } : {}),
+          note: data.note || null,
+          source: data.source,
+          linkedDebtId,
+          idempotencyKey: data.idempotencyKey ?? null,
+        },
+        include: paymentInclude,
+      });
+      return { payment: created, repeated: false };
     });
     const card = await this.getById(
       houseId,
@@ -878,7 +1057,36 @@ export class CreditCardService {
       id,
       toMonthKey(data.year, data.month),
     );
-    return { payment: serializePayment(payment), card };
+    return { payment: serializePayment(payment), card, repeated };
+  }
+
+  private async createLoan(
+    tx: Transaction,
+    houseId: string,
+    memberId: string,
+    amount: number,
+    loan: NonNullable<CreateCreditCardPaymentInput["loan"]>,
+  ) {
+    const member = await tx.member.findUnique({
+      where: { id: memberId },
+      select: { cycleStartDay: true },
+    });
+    const debt = await tx.debt.create({
+      data: {
+        houseId,
+        debtorMemberId: memberId,
+        title: loan.description || `Empréstimo de ${loan.creditorName}`,
+        amount,
+        type: "individual",
+        status: "open",
+        targetMonth: cycleMonthOfDay(loan.dueDate, member?.cycleStartDay),
+        dueDate: noonOfDay(loan.dueDate),
+        creditorName: loan.creditorName,
+        creditorPixKey: loan.creditorPixKey || null,
+      },
+      select: { id: true },
+    });
+    return debt.id;
   }
 
   async deletePayment(
@@ -887,15 +1095,43 @@ export class CreditCardService {
     id: string,
     paymentId: string,
   ) {
-    await assertCreditCardOwner(houseId, memberId, id);
-    const payment = await prisma.creditCardPayment.findFirst({
-      where: { id: paymentId, creditCardId: id, houseId },
+    const { payment, message } = await inTransaction(async (tx) => {
+      await assertCreditCardOwner(houseId, memberId, id, tx);
+      await lockCards(tx, houseId, [id]);
+      const found = await tx.creditCardPayment.findFirst({
+        where: { id: paymentId, creditCardId: id, houseId },
+        include: paymentInclude,
+      });
+      if (!found) throw new HttpError(404, "Pagamento não encontrado.");
+      await tx.creditCardPayment.delete({ where: { id: paymentId } });
+      if (!found.linkedDebt) {
+        return { payment: found, message: "Pagamento estornado com sucesso." };
+      }
+      const removed = await tx.debt.deleteMany({
+        where: {
+          id: found.linkedDebt.id,
+          status: { in: ["open", "postponed"] },
+        },
+      });
+      return {
+        payment: found,
+        message: removed.count
+          ? "Pagamento estornado e dívida do empréstimo excluída."
+          : "Pagamento estornado. A dívida do empréstimo já tinha sido movimentada e foi mantida.",
+      };
     });
-    if (!payment) {
-      throw new Error("Pagamento não encontrado.");
-    }
-    await prisma.creditCardPayment.delete({ where: { id: paymentId } });
     const card = await this.getById(houseId, memberId, id, monthKeyOf(payment));
-    return { message: "Pagamento estornado com sucesso.", card };
+    return { message, card };
+  }
+
+  async statement(
+    houseId: string,
+    memberId: string,
+    id: string,
+    month: string,
+  ) {
+    return invoiceStatement(await this.getById(houseId, memberId, id, month));
   }
 }
+
+export type CardInvoice = ReturnType<CreditCardService["compute"]>;

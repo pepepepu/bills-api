@@ -1,11 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { prisma } from "../lib/prisma.js";
 import {
+  type Transaction,
+  inTransaction,
+  lockCards,
+} from "../lib/transaction.js";
+import {
   assertCardLimit,
   creditCardSummarySelect,
   resolveCreditCardId,
 } from "./CreditCardService.js";
 import { CreateDebtInput, UpdateDebtInput } from "../schemas/debt.schema.js";
+import { HttpError } from "../utils/httpError.js";
 import { monthFilter, shiftDate, shiftMonth } from "../utils/month.js";
 
 const include = {
@@ -13,85 +19,81 @@ const include = {
   creditCard: { select: creditCardSummarySelect },
 } as const;
 
-/**
- * Regra de visibilidade: dívidas da casa ("family") aparecem para todos os
- * membros; dívidas pessoais ("individual") só para o dono (debtorMemberId).
- */
 const visibleTo = (memberId: string) => ({
   OR: [{ type: "family" }, { debtorMemberId: memberId }],
 });
 
 export class DebtService {
-  /**
-   * Cria a dívida. Se for parcelada (ex.: parcela 2 de 4 em novembro), já cria
-   * as parcelas seguintes nos meses seguintes (3/4 em dezembro, 4/4 em
-   * janeiro), todas no mesmo grupo. Retorna a parcela do mês informado.
-   */
   async create(houseId: string, memberId: string, data: CreateDebtInput) {
-    const creditCardId = await resolveCreditCardId(
-      houseId,
-      memberId,
-      data.creditCardId,
-    );
-    const base = {
-      houseId,
-      // Dívida pessoal é sempre de quem lançou.
-      debtorMemberId: data.type === "individual" ? memberId : null,
-      title: data.title,
-      amount: data.amount,
-      type: data.type,
-      creditorName: data.creditorName || null,
-      creditorPixKey: data.creditorPixKey || null,
-      creditCardId: creditCardId ?? null,
-    };
-    const dueDate = data.dueDate ? new Date(data.dueDate) : null;
-    const n = data.installmentNumber ?? null;
-    const t = data.installmentTotal ?? null;
-
-    // A compra parcelada ocupa o limite com todas as parcelas que faltam.
-    if (creditCardId) {
-      const installments = n && t ? t - n + 1 : 1;
-      await assertCardLimit(
+    return inTransaction(async (tx) => {
+      const creditCardId = await resolveCreditCardId(
         houseId,
         memberId,
-        creditCardId,
-        data.targetMonth,
-        data.amount * installments,
+        data.creditCardId,
+        null,
+        tx,
       );
-    }
+      const base = {
+        houseId,
+        debtorMemberId: data.type === "individual" ? memberId : null,
+        title: data.title,
+        amount: data.amount,
+        type: data.type,
+        creditorName: data.creditorName || null,
+        creditorPixKey: data.creditorPixKey || null,
+        creditCardId: creditCardId ?? null,
+      };
+      const dueDate = data.dueDate ? new Date(data.dueDate) : null;
+      const n = data.installmentNumber ?? null;
+      const t = data.installmentTotal ?? null;
 
-    if (!n || !t) {
-      return prisma.debt.create({
-        data: {
-          ...base,
-          status: data.status,
-          targetMonth: data.targetMonth,
-          dueDate,
-        },
-        include,
-      });
-    }
+      if (creditCardId) {
+        const installments = n && t ? t - n + 1 : 1;
+        await lockCards(tx, houseId, [creditCardId]);
+        await assertCardLimit(
+          houseId,
+          memberId,
+          creditCardId,
+          data.targetMonth,
+          data.amount * installments,
+          [],
+          tx,
+        );
+      }
 
-    const installmentGroupId = randomUUID();
-    const created = await prisma.$transaction(
-      Array.from({ length: t - n + 1 }, (_, i) =>
-        prisma.debt.create({
+      if (!n || !t) {
+        return tx.debt.create({
           data: {
             ...base,
-            installmentNumber: n + i,
-            installmentTotal: t,
-            installmentGroupId,
-            // As próximas parcelas sempre nascem em aberto.
-            status: i === 0 ? data.status : "open",
-            targetMonth: shiftMonth(data.targetMonth, i),
-            dueDate: dueDate ? shiftDate(dueDate, i) : null,
+            status: data.status,
+            targetMonth: data.targetMonth,
+            dueDate,
           },
           include,
-        }),
-      ),
-    );
+        });
+      }
 
-    return created[0];
+      const installmentGroupId = randomUUID();
+      const created = [];
+      for (let i = 0; i <= t - n; i += 1) {
+        created.push(
+          await tx.debt.create({
+            data: {
+              ...base,
+              installmentNumber: n + i,
+              installmentTotal: t,
+              installmentGroupId,
+              status: i === 0 ? data.status : "open",
+              targetMonth: shiftMonth(data.targetMonth, i),
+              dueDate: dueDate ? shiftDate(dueDate, i) : null,
+            },
+            include,
+          }),
+        );
+      }
+
+      return created[0];
+    });
   }
 
   async list(
@@ -125,11 +127,6 @@ export class DebtService {
     return debt;
   }
 
-  /**
-   * Atualiza a dívida. Em dívida parcelada, descrição, valor, tipo e dados de
-   * quem recebe também valem para as parcelas seguintes que ainda não foram
-   * pagas.
-   */
   async update(
     houseId: string,
     memberId: string,
@@ -142,36 +139,44 @@ export class DebtService {
       nextType === "individual"
         ? (current.type === "individual" && current.debtorMemberId) || memberId
         : null;
-    const creditCardId = await resolveCreditCardId(
-      houseId,
-      memberId,
-      data.creditCardId,
-      current.creditCardId,
-    );
-    await this.assertUpdateFitsCard(
-      houseId,
-      memberId,
-      current,
-      data,
-      creditCardId,
-    );
+    if (data.type === "family" && (await this.isCardLoan(id))) {
+      throw new HttpError(
+        409,
+        "O empréstimo usado na fatura é pessoal e não entra no rateio da casa.",
+      );
+    }
+    return inTransaction(async (tx) => {
+      const creditCardId = await resolveCreditCardId(
+        houseId,
+        memberId,
+        data.creditCardId,
+        current.creditCardId,
+        tx,
+      );
+      await this.assertUpdateFitsCard(
+        tx,
+        houseId,
+        memberId,
+        current,
+        data,
+        creditCardId,
+      );
 
-    const shared = {
-      debtorMemberId,
-      ...(data.title !== undefined ? { title: data.title } : {}),
-      ...(data.amount !== undefined ? { amount: data.amount } : {}),
-      ...(data.type !== undefined ? { type: data.type } : {}),
-      ...(data.creditorName !== undefined
-        ? { creditorName: data.creditorName || null }
-        : {}),
-      ...(data.creditorPixKey !== undefined
-        ? { creditorPixKey: data.creditorPixKey || null }
-        : {}),
-      ...(creditCardId !== undefined ? { creditCardId } : {}),
-    };
+      const shared = {
+        debtorMemberId,
+        ...(data.title !== undefined ? { title: data.title } : {}),
+        ...(data.amount !== undefined ? { amount: data.amount } : {}),
+        ...(data.type !== undefined ? { type: data.type } : {}),
+        ...(data.creditorName !== undefined
+          ? { creditorName: data.creditorName || null }
+          : {}),
+        ...(data.creditorPixKey !== undefined
+          ? { creditorPixKey: data.creditorPixKey || null }
+          : {}),
+        ...(creditCardId !== undefined ? { creditCardId } : {}),
+      };
 
-    const [updated] = await prisma.$transaction([
-      prisma.debt.update({
+      const updated = await tx.debt.update({
         where: { id },
         data: {
           ...shared,
@@ -184,33 +189,37 @@ export class DebtService {
             : {}),
         },
         include,
-      }),
-      ...(current.installmentGroupId &&
-      current.installmentNumber != null &&
-      Object.keys(shared).length > 1
-        ? [
-            prisma.debt.updateMany({
-              where: {
-                houseId,
-                installmentGroupId: current.installmentGroupId,
-                installmentNumber: { gt: current.installmentNumber },
-                status: { not: "paid" },
-              },
-              data: shared,
-            }),
-          ]
-        : []),
-    ]);
+      });
+      if (
+        current.installmentGroupId &&
+        current.installmentNumber != null &&
+        Object.keys(shared).length > 1
+      ) {
+        await tx.debt.updateMany({
+          where: {
+            houseId,
+            installmentGroupId: current.installmentGroupId,
+            installmentNumber: { gt: current.installmentNumber },
+            status: { not: "paid" },
+          },
+          data: shared,
+        });
+      }
 
-    return updated;
+      return updated;
+    });
   }
 
-  /**
-   * Confere o limite só se a dívida passar a pesar mais no cartão (trocou de
-   * cartão ou aumentou). Soma as parcelas seguintes em aberto, porque elas
-   * recebem a mesma mudança.
-   */
+  private async isCardLoan(id: string) {
+    const payment = await prisma.creditCardPayment.findUnique({
+      where: { linkedDebtId: id },
+      select: { id: true },
+    });
+    return payment !== null;
+  }
+
   private async assertUpdateFitsCard(
+    db: Transaction,
     houseId: string,
     memberId: string,
     current: Awaited<ReturnType<DebtService["getById"]>>,
@@ -221,11 +230,12 @@ export class DebtService {
       creditCardId === undefined ? current.creditCardId : creditCardId;
     if (!nextCardId) return;
     if ((data.status ?? current.status) === "rolled_over") return;
-    if (nextCardId === current.creditCardId && data.amount === undefined) return;
+    if (nextCardId === current.creditCardId && data.amount === undefined)
+      return;
 
     const following =
       current.installmentGroupId && current.installmentNumber != null
-        ? await prisma.debt.findMany({
+        ? await db.debt.findMany({
             where: {
               houseId,
               installmentGroupId: current.installmentGroupId,
@@ -243,8 +253,8 @@ export class DebtService {
       data.amount !== undefined
         ? data.amount * affected.length
         : affected.reduce((acc, d) => acc + Number(d.amount), 0);
-    // Meio centavo de folga para a soma de decimais.
     if (after <= before + 0.005) return;
+    await lockCards(db, houseId, [nextCardId]);
 
     await assertCardLimit(
       houseId,
@@ -253,6 +263,7 @@ export class DebtService {
       data.targetMonth ?? current.targetMonth,
       after,
       affected.map((d) => d.id),
+      db,
     );
   }
 
@@ -280,18 +291,65 @@ export class DebtService {
     id: string,
     nextMonth: string,
   ) {
-    const originalDebt = await this.getById(houseId, memberId, id);
+    await this.getById(houseId, memberId, id);
 
-    const [updatedOriginal, newRolledDebt] = await prisma.$transaction([
-      prisma.debt.update({
+    return inTransaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "Debt" WHERE "id" = ${id} AND "houseId" = ${houseId} FOR UPDATE`;
+      const original = await tx.debt.findUniqueOrThrow({
+        where: { id },
+        include: { rolledTo: { include } },
+      });
+      const title = `${original.title} (Rolado de ${original.targetMonth})`;
+      const { rolledTo, ...originalDebt } = original;
+      const existing =
+        rolledTo ??
+        (originalDebt.status === "rolled_over"
+          ? await tx.debt.findFirst({
+              where: {
+                houseId,
+                title,
+                rolledFromId: null,
+                type: originalDebt.type,
+                debtorMemberId: originalDebt.debtorMemberId,
+                targetMonth: { gt: originalDebt.targetMonth },
+                createdAt: { gt: originalDebt.createdAt },
+              },
+              include,
+              orderBy: { createdAt: "asc" },
+            })
+          : null);
+      if (existing) {
+        if (existing.targetMonth !== nextMonth) {
+          throw new HttpError(
+            409,
+            `Esta dívida já foi passada para ${existing.targetMonth.split("-").reverse().join("/")}.`,
+          );
+        }
+        const updated =
+          originalDebt.status === "rolled_over"
+            ? originalDebt
+            : await tx.debt.update({
+                where: { id },
+                data: { status: "rolled_over" },
+              });
+        return { originalDebt: updated, newDebt: existing };
+      }
+      if (originalDebt.status === "paid") {
+        throw new HttpError(400, "Esta dívida já foi paga.");
+      }
+      if (nextMonth <= originalDebt.targetMonth) {
+        throw new HttpError(400, "Escolha um mês depois do mês da dívida.");
+      }
+
+      const updated = await tx.debt.update({
         where: { id },
         data: { status: "rolled_over" },
-      }),
-      prisma.debt.create({
+      });
+      const newDebt = await tx.debt.create({
         data: {
           houseId,
           debtorMemberId: originalDebt.debtorMemberId,
-          title: `${originalDebt.title} (Rolado de ${originalDebt.targetMonth})`,
+          title,
           amount: originalDebt.amount,
           type: originalDebt.type,
           status: "open",
@@ -302,21 +360,14 @@ export class DebtService {
           creditorName: originalDebt.creditorName,
           creditorPixKey: originalDebt.creditorPixKey,
           creditCardId: originalDebt.creditCardId,
+          rolledFromId: id,
         },
         include,
-      }),
-    ]);
-
-    return {
-      originalDebt: updatedOriginal,
-      newDebt: newRolledDebt,
-    };
+      });
+      return { originalDebt: updated, newDebt };
+    });
   }
 
-  /**
-   * Exclui a dívida. Com scope = "following" e dívida parcelada, exclui também
-   * as parcelas seguintes.
-   */
   async delete(
     houseId: string,
     memberId: string,
@@ -324,6 +375,12 @@ export class DebtService {
     scope: "single" | "following" = "single",
   ) {
     const debt = await this.getById(houseId, memberId, id);
+    if (await this.isCardLoan(id)) {
+      throw new HttpError(
+        409,
+        "Esta dívida veio de um pagamento com dinheiro emprestado. Estorne o pagamento na fatura do cartão.",
+      );
+    }
 
     if (
       scope === "following" &&
@@ -334,10 +391,7 @@ export class DebtService {
         where: {
           houseId,
           installmentGroupId: debt.installmentGroupId,
-          OR: [
-            { id },
-            { installmentNumber: { gt: debt.installmentNumber } },
-          ],
+          OR: [{ id }, { installmentNumber: { gt: debt.installmentNumber } }],
         },
       });
       return {

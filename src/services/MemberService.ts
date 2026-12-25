@@ -8,7 +8,6 @@ import {
   UpdateMeInput,
 } from "../schemas/member.schema.js";
 
-/** Campos do membro que voltam para o app (nunca a senha). */
 const memberSelect = {
   id: true,
   houseId: true,
@@ -26,15 +25,17 @@ const memberSelect = {
   createdAt: true,
 } as const;
 
-/** Sessão curta: depois de 3h a pessoa entra de novo. */
 function signToken(m: { id: string; houseId: string; role: string }) {
-  return jwt.sign({ sub: m.id, houseId: m.houseId, role: m.role }, env.JWT_SECRET, {
-    algorithm: "HS256",
-    expiresIn: "3h",
-  });
+  return jwt.sign(
+    { sub: m.id, houseId: m.houseId, role: m.role },
+    env.JWT_SECRET,
+    {
+      algorithm: "HS256",
+      expiresIn: "3h",
+    },
+  );
 }
 
-/** Contas antigas podem ter e-mail com maiúsculas: a busca ignora a caixa. */
 const byEmail = (email: string) => ({
   email: { equals: email, mode: "insensitive" as const },
 });
@@ -78,7 +79,6 @@ export class MemberService {
         password: hashedPassword,
         monthlyIncome: data.monthlyIncome,
         pixKey: data.pixKey,
-        // Só quem cria a casa é admin (é a chave Pix dele que aparece no fechamento).
         role: data.houseId ? "resident" : "admin",
       },
       select: memberSelect,
@@ -109,8 +109,8 @@ export class MemberService {
     return { member: safe, token: signToken(safe) };
   }
 
-  async listByHouse(houseId: string) {
-    return prisma.member.findMany({
+  async listByHouse(houseId: string, viewerId: string) {
+    const members = await prisma.member.findMany({
       where: { houseId },
       select: {
         id: true,
@@ -123,6 +123,11 @@ export class MemberService {
       },
       orderBy: { name: "asc" },
     });
+    return members.map((member) =>
+      member.id === viewerId
+        ? member
+        : { ...member, email: null, monthlyIncome: null },
+    );
   }
 
   async updateMe(memberId: string, data: UpdateMeInput) {
@@ -130,7 +135,8 @@ export class MemberService {
     if (!current) throw new Error("Membro não encontrado.");
 
     const newEmail = data.email?.trim().toLowerCase();
-    const changingEmail = !!newEmail && newEmail !== current.email.toLowerCase();
+    const changingEmail =
+      !!newEmail && newEmail !== current.email.toLowerCase();
     if (changingEmail) {
       if (!data.currentPassword) {
         throw new Error("Informe sua senha atual para trocar o e-mail.");

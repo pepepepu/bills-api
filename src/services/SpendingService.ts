@@ -90,13 +90,16 @@ async function resolveCard(
 
   const card = await db.creditCard.findFirst({
     where: { id: creditCardId, houseId },
-    select: { id: true, memberId: true },
+    select: { id: true, memberId: true, isArchived: true },
   });
   const canUse =
     card?.memberId === memberId ||
     (isShared && card?.id === current?.creditCardId);
   if (!card || !canUse) {
     throw new HttpError(400, "Cartão de crédito não encontrado.");
+  }
+  if (card.isArchived && card.id !== current?.creditCardId) {
+    throw new HttpError(400, "Este cartão está arquivado.");
   }
   return { paymentMethod, card };
 }

@@ -1,4 +1,6 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
+import { inTransaction, lockCards } from "../lib/transaction.js";
 import {
   assertCardFitsSubscription,
   creditCardSummarySelect,
@@ -8,7 +10,14 @@ import {
   CreateSubscriptionInput,
   UpdateSubscriptionInput,
 } from "../schemas/subscription.schema.js";
-import { dateInCycle, shiftMonth } from "../utils/month.js";
+import { toCents } from "../utils/invoice.js";
+import { dateInCycle, dayKey, shiftMonth } from "../utils/month.js";
+import { noonOfDay } from "../utils/spending.js";
+import {
+  forgetSubscriptionPayment,
+  keepSubscriptionHistory,
+  recordSubscriptionPayment,
+} from "./subscriptionHistory.js";
 
 const include = {
   ownerMember: { select: { id: true, name: true } },
@@ -24,57 +33,92 @@ export const activeIn = (month: string) => ({
   OR: [{ endMonth: null }, { endMonth: { gte: month } }],
 });
 
-type SubscriptionRow = Awaited<
-  ReturnType<typeof prisma.subscription.findFirstOrThrow>
->;
+const monthInclude = (months: string[]) => ({
+  ...include,
+  payments: { where: { billingMonth: { in: months } } },
+  charges: {
+    where: { billingMonth: { in: months } },
+    include: { creditCard: { select: creditCardSummarySelect } },
+  },
+});
+
+type SubscriptionRow = Prisma.SubscriptionGetPayload<{
+  include: ReturnType<typeof monthInclude>;
+}>;
 
 const forMonth = (
-  s: SubscriptionRow & { payments?: { billingMonth: string }[] },
+  s: SubscriptionRow,
   month: string,
   memberCount: number,
   cycleStartDay = 1,
 ) => {
-  const amount = Number(s.amount);
   const people = s.type === "family" ? Math.max(memberCount, 1) : s.splitCount;
-  const { payments, ...rest } = s;
+  const { payments, charges, ...rest } = s;
+  const record = charges.find((c) => c.billingMonth === month);
+  const { amount, creditCardId, creditCard } = record ?? s;
   return {
     ...rest,
+    amount,
+    creditCardId,
+    creditCard,
+    currentAmount: s.amount,
+    currentCreditCardId: s.creditCardId,
     billingMonth: month,
-    dueDate: dateInCycle(month, s.billingDay, cycleStartDay).toISOString(),
-    shareAmount: Number((amount / people).toFixed(2)),
-    paid: (payments ?? []).some((p) => p.billingMonth === month),
-    automatic: s.creditCardId !== null,
+    dueDate: (record
+      ? noonOfDay(dayKey(record.chargedOn))
+      : dateInCycle(month, s.billingDay, cycleStartDay)
+    ).toISOString(),
+    shareAmount: Math.round(toCents(amount) / people) / 100,
+    paid: payments.some((p) => p.billingMonth === month),
+    automatic: creditCardId !== null,
   };
 };
 
 export class SubscriptionService {
-  async create(houseId: string, memberId: string, data: CreateSubscriptionInput) {
-    const creditCardId = await resolveCreditCardId(
-      houseId,
-      memberId,
-      data.creditCardId,
-    );
-    if (creditCardId) {
-      await assertCardFitsSubscription(houseId, memberId, creditCardId, {
-        amount: data.amount,
-        startMonth: data.startMonth,
-        endMonth: data.endMonth ?? null,
-      });
-    }
-    return prisma.subscription.create({
-      data: {
+  async create(
+    houseId: string,
+    memberId: string,
+    data: CreateSubscriptionInput,
+  ) {
+    return inTransaction(async (tx) => {
+      const creditCardId = await resolveCreditCardId(
         houseId,
-        ownerMemberId: memberId,
-        title: data.title,
-        amount: data.amount,
-        type: data.type,
-        splitCount: data.splitCount,
-        billingDay: data.billingDay,
-        startMonth: data.startMonth,
-        endMonth: data.endMonth ?? null,
-        creditCardId: creditCardId ?? null,
-      },
-      include,
+        memberId,
+        data.creditCardId,
+        null,
+        tx,
+      );
+      if (creditCardId) {
+        await lockCards(tx, houseId, [creditCardId]);
+        await assertCardFitsSubscription(
+          houseId,
+          memberId,
+          creditCardId,
+          {
+            amount: data.amount,
+            startMonth: data.startMonth,
+            endMonth: data.endMonth ?? null,
+          },
+          undefined,
+          tx,
+        );
+      }
+      return tx.subscription.create({
+        data: {
+          houseId,
+          ownerMemberId: memberId,
+          title: data.title,
+          amount: data.amount,
+          type: data.type,
+          splitCount: data.splitCount,
+          billingDay: data.billingDay,
+          startMonth: data.startMonth,
+          endMonth: data.endMonth ?? null,
+          creditCardId: creditCardId ?? null,
+          cardLinkedAt: creditCardId ? new Date() : null,
+        },
+        include,
+      });
     });
   }
 
@@ -93,10 +137,7 @@ export class SubscriptionService {
           houseId,
           AND: [visibleTo(memberId), activeIn(month)],
         },
-        include: {
-          ...include,
-          payments: { where: { billingMonth: month } },
-        },
+        include: monthInclude([month]),
         orderBy: { billingDay: "asc" },
       }),
       prisma.member.count({ where: { houseId } }),
@@ -128,10 +169,7 @@ export class SubscriptionService {
             },
           ],
         },
-        include: {
-          ...include,
-          payments: { where: { billingMonth: { in: months } } },
-        },
+        include: monthInclude(months),
         orderBy: { billingDay: "asc" },
       }),
       prisma.member.count({ where: { houseId } }),
@@ -181,69 +219,101 @@ export class SubscriptionService {
     if (endMonth && endMonth < startMonth) {
       throw new Error("O prazo não pode ser antes do primeiro mês.");
     }
-    const creditCardId = await resolveCreditCardId(
-      houseId,
-      memberId,
-      data.creditCardId,
-      current.creditCardId,
-    );
-
-    const nextCardId =
-      creditCardId === undefined ? current.creditCardId : creditCardId;
-    const nextAmount = data.amount ?? Number(current.amount);
-    if (
-      nextCardId &&
-      (nextCardId !== current.creditCardId ||
-        nextAmount > Number(current.amount))
-    ) {
-      await assertCardFitsSubscription(
+    return inTransaction(async (tx) => {
+      const creditCardId = await resolveCreditCardId(
         houseId,
         memberId,
-        nextCardId,
-        { amount: nextAmount, startMonth, endMonth: endMonth ?? null },
-        id,
+        data.creditCardId,
+        current.creditCardId,
+        tx,
       );
-    }
 
-    return prisma.subscription.update({
-      where: { id },
-      data: {
-        ...(data.title !== undefined ? { title: data.title } : {}),
-        ...(data.amount !== undefined ? { amount: data.amount } : {}),
-        ...(data.type !== undefined ? { type: data.type } : {}),
-        ...(data.splitCount !== undefined
-          ? { splitCount: data.splitCount }
-          : {}),
-        ...(data.billingDay !== undefined
-          ? { billingDay: data.billingDay }
-          : {}),
-        startMonth,
-        endMonth: endMonth ?? null,
-        ...(creditCardId !== undefined ? { creditCardId } : {}),
-      },
-      include,
+      const nextCardId =
+        creditCardId === undefined ? current.creditCardId : creditCardId;
+      const nextAmount = data.amount ?? Number(current.amount);
+      const changesCard = nextCardId !== current.creditCardId;
+      await lockCards(tx, houseId, [current.creditCardId, nextCardId]);
+      if (nextCardId && (changesCard || nextAmount > Number(current.amount))) {
+        await assertCardFitsSubscription(
+          houseId,
+          memberId,
+          nextCardId,
+          { amount: nextAmount, startMonth, endMonth: endMonth ?? null },
+          id,
+          tx,
+        );
+      }
+      await keepSubscriptionHistory(tx, id, {
+        amount: nextAmount,
+        billingDay: data.billingDay ?? current.billingDay,
+        creditCardId: nextCardId,
+      });
+
+      return tx.subscription.update({
+        where: { id },
+        data: {
+          ...(data.title !== undefined ? { title: data.title } : {}),
+          ...(data.amount !== undefined ? { amount: data.amount } : {}),
+          ...(data.type !== undefined ? { type: data.type } : {}),
+          ...(data.splitCount !== undefined
+            ? { splitCount: data.splitCount }
+            : {}),
+          ...(data.billingDay !== undefined
+            ? { billingDay: data.billingDay }
+            : {}),
+          startMonth,
+          endMonth: endMonth ?? null,
+          ...(changesCard
+            ? {
+                creditCardId: nextCardId,
+                cardLinkedAt: nextCardId ? new Date() : null,
+              }
+            : {}),
+        },
+        include,
+      });
     });
   }
 
-  async togglePaid(houseId: string, memberId: string, id: string, month: string) {
+  async togglePaid(
+    houseId: string,
+    memberId: string,
+    id: string,
+    month: string,
+  ) {
     await this.getById(houseId, memberId, id);
 
-    const existing = await prisma.subscriptionPayment.findUnique({
-      where: { subscriptionId_billingMonth: { subscriptionId: id, billingMonth: month } },
-    });
-
-    if (existing) {
-      await prisma.subscriptionPayment.delete({ where: { id: existing.id } });
-    } else {
-      await prisma.subscriptionPayment.create({
-        data: { subscriptionId: id, billingMonth: month },
+    return inTransaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "Subscription" WHERE "id" = ${id} FOR UPDATE`;
+      const existing = await tx.subscriptionPayment.findUnique({
+        where: {
+          subscriptionId_billingMonth: {
+            subscriptionId: id,
+            billingMonth: month,
+          },
+        },
       });
-    }
 
-    return { id, billingMonth: month, paid: !existing };
+      if (existing) {
+        await tx.subscriptionPayment.delete({ where: { id: existing.id } });
+        await forgetSubscriptionPayment(tx, id, month);
+      } else {
+        await tx.subscriptionPayment.create({
+          data: { subscriptionId: id, billingMonth: month },
+        });
+        await recordSubscriptionPayment(tx, id, month);
+      }
+
+      return { id, billingMonth: month, paid: !existing };
+    });
   }
 
-  async delete(houseId: string, memberId: string, id: string, fromMonth?: string) {
+  async delete(
+    houseId: string,
+    memberId: string,
+    id: string,
+    fromMonth?: string,
+  ) {
     const current = await this.getById(houseId, memberId, id);
 
     if (fromMonth && fromMonth > current.startMonth) {

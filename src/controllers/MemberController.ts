@@ -33,14 +33,15 @@ export class MemberController {
   async list(req: Request, res: Response) {
     try {
       const houseId = req.user?.houseId;
+      const memberId = req.user?.sub;
 
-      if (!houseId) {
+      if (!houseId || !memberId) {
         return res
           .status(400)
           .json({ error: "Identificador da casa ausente no token." });
       }
 
-      const members = await memberService.listByHouse(houseId);
+      const members = await memberService.listByHouse(houseId, memberId);
       return res.status(200).json(members);
     } catch (error: any) {
       return sendError(res, error, 500);

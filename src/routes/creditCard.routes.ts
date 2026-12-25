@@ -24,6 +24,15 @@ creditCardRoutes.patch("/:id", (req, res) =>
 creditCardRoutes.delete("/:id", (req, res) =>
   creditCardController.delete(req, res),
 );
+creditCardRoutes.get("/:id/invoices/:month/statement", (req, res) =>
+  creditCardController.statement(req, res),
+);
+creditCardRoutes.post("/:id/archive", (req, res) =>
+  creditCardController.archive(req, res),
+);
+creditCardRoutes.post("/:id/unarchive", (req, res) =>
+  creditCardController.unarchive(req, res),
+);
 creditCardRoutes.post("/:id/payments", (req, res) =>
   creditCardController.addPayment(req, res),
 );

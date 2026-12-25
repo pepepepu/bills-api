@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { calendarDay } from "./calendarDay.js";
 
 export const SPENDING_CATEGORIES = [
   "Mercado",
@@ -14,23 +15,13 @@ export const SPENDING_CATEGORIES = [
 
 const MAX_AMOUNT = 9_999_999_999.99;
 
-const isCalendarDay = (value: string) => {
-  const date = new Date(`${value}T00:00:00.000Z`);
-  return (
-    !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
-  );
-};
-
 const description = z.string().trim().min(1).max(80);
 const amount = z
   .number()
   .positive()
   .max(MAX_AMOUNT)
   .refine((value) => Number(value.toFixed(2)) === value);
-const spentAt = z
-  .string()
-  .regex(/^20\d{2}-\d{2}-\d{2}$/)
-  .refine(isCalendarDay);
+const spentAt = calendarDay;
 const spendingCategory = z.enum(SPENDING_CATEGORIES);
 const paymentMethod = z.enum(["cash", "voucher", "card"]);
 const reference = z.string().uuid().nullish();

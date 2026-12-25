@@ -41,8 +41,13 @@ export function allocatePayments(
   invoices: InvoiceTotal[],
   payments: InvoicePayment[],
 ) {
-  const pending = invoices.map((invoice) => ({ ...invoice })).sort(byInvoiceMonth);
-  const allocations = new Map<string, { applied: Allocation[]; credit: number }>();
+  const pending = invoices
+    .map((invoice) => ({ ...invoice }))
+    .sort(byInvoiceMonth);
+  const allocations = new Map<
+    string,
+    { applied: Allocation[]; credit: number }
+  >();
 
   for (const payment of [...payments].sort(byPaymentDate)) {
     const applied: Allocation[] = [];
@@ -79,23 +84,57 @@ export function invoiceStatus(invoice: {
   return !closed || creditIn >= total ? "covered" : "paid";
 }
 
+export function distributeCents(total: number, weights: number[]) {
+  if (weights.length === 0) return [];
+  const sum = sumCents(weights);
+  const bases = sum > 0 ? weights : weights.map(() => 1);
+  const divisor = sum > 0 ? sum : weights.length;
+  const exact = bases.map((weight) => BigInt(total) * BigInt(weight));
+  const shares = exact.map((value) => Number(value / BigInt(divisor)));
+  const missing = total - sumCents(shares);
+  const byRemainder = exact
+    .map((value, index) => ({ index, rest: value % BigInt(divisor) }))
+    .sort((a, b) =>
+      a.rest === b.rest ? a.index - b.index : a.rest > b.rest ? -1 : 1,
+    );
+  for (const { index } of byRemainder.slice(0, missing)) shares[index] += 1;
+  return shares;
+}
+
 type RecurringCharge = {
+  amount: unknown;
+  creditCardId: string | null;
   billingDay: number;
   startMonth: string;
   endMonth: string | null;
   createdAt: Date;
+  cardLinkedAt: Date | null;
   payments: { billingMonth: string }[];
+  charges: {
+    billingMonth: string;
+    amount: unknown;
+    chargedOn: Date;
+    creditCardId: string | null;
+    automatic: boolean;
+  }[];
 };
 
 export function subscriptionCharges(
   subscription: RecurringCharge,
-  card: CardDays & { createdAt: Date },
+  card: CardDays & { id: string; createdAt: Date },
   month: string,
   startDay: number,
   today: string,
 ) {
   const marked = new Set(subscription.payments.map((p) => p.billingMonth));
-  const firstAutomatic = cycleMonthOf(subscription.createdAt, startDay);
+  const recorded = new Map(
+    subscription.charges.map((c) => [c.billingMonth, c]),
+  );
+  const linked = subscription.creditCardId === card.id;
+  const firstAutomatic = cycleMonthOf(
+    subscription.cardLinkedAt ?? subscription.createdAt,
+    startDay,
+  );
   const cardSince = localDayKey(card.createdAt);
   const projected = month > cycleMonthOfDay(today, startDay);
   const last =
@@ -103,16 +142,36 @@ export function subscriptionCharges(
       ? subscription.endMonth
       : month;
 
+  const months = new Set(
+    subscription.charges
+      .filter((c) => c.creditCardId === card.id && c.billingMonth <= month)
+      .map((c) => c.billingMonth),
+  );
+  if (linked) {
+    for (let m = subscription.startMonth; m <= last; m = shiftMonth(m, 1)) {
+      months.add(m);
+    }
+  }
+
   const charges = [];
-  for (let m = subscription.startMonth; m <= last; m = shiftMonth(m, 1)) {
-    const day = dayKey(dateInCycle(m, subscription.billingDay, startDay));
+  for (const m of [...months].sort()) {
+    const record = recorded.get(m);
+    if (record && record.creditCardId !== card.id) continue;
+    const day = dayKey(
+      record?.chargedOn ?? dateInCycle(m, subscription.billingDay, startDay),
+    );
     const automatic =
-      m >= firstAutomatic && day >= cardSince && (projected || day <= today);
+      record?.automatic ||
+      (linked &&
+        m >= firstAutomatic &&
+        day >= cardSince &&
+        (projected || day <= today));
     if (!automatic && !marked.has(m)) continue;
     charges.push({
       billingMonth: m,
       invoiceMonth: invoiceMonthOfDay(day, card, startDay),
       day,
+      amount: Number(record?.amount ?? subscription.amount),
       automatic,
       markedPaid: marked.has(m),
       charged: day <= today || marked.has(m),

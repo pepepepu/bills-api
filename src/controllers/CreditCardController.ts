@@ -6,6 +6,7 @@ import {
   createCreditCardSchema,
   updateCreditCardSchema,
 } from "../schemas/creditCard.schema.js";
+import { monthKey } from "../schemas/month.schema.js";
 import { currentMonth, toMonthKey } from "../utils/month.js";
 
 const creditCardService = new CreditCardService();
@@ -30,7 +31,14 @@ const resolveMonth = (query: Request["query"]) => {
   }
   const m = Number(month);
   const y = Number(year);
-  if (Number.isInteger(m) && m >= 1 && m <= 12 && Number.isInteger(y) && y >= 2000 && y <= 2100) {
+  if (
+    Number.isInteger(m) &&
+    m >= 1 &&
+    m <= 12 &&
+    Number.isInteger(y) &&
+    y >= 2000 &&
+    y <= 2100
+  ) {
     return toMonthKey(y, m);
   }
   throw new Error("Mês inválido. Use month=1..12&year=AAAA ou month=AAAA-MM.");
@@ -49,6 +57,7 @@ export class CreditCardController {
         user.memberId,
         resolveMonth(req.query),
         req.query.available === "true",
+        req.query.archived === "true",
       );
       return res.status(200).json(items);
     } catch (error: unknown) {
@@ -137,6 +146,51 @@ export class CreditCardController {
     }
   }
 
+  private async setArchived(
+    req: Request<{ id: string }>,
+    res: Response,
+    isArchived: boolean,
+  ) {
+    try {
+      const user = auth(req, res);
+      if (!user) return;
+      const card = await creditCardService.setArchived(
+        user.houseId,
+        user.memberId,
+        req.params.id,
+        isArchived,
+        resolveMonth(req.query),
+      );
+      return res.status(200).json(card);
+    } catch (error: unknown) {
+      return sendError(res, error, notFound(error));
+    }
+  }
+
+  archive(req: Request<{ id: string }>, res: Response) {
+    return this.setArchived(req, res, true);
+  }
+
+  unarchive(req: Request<{ id: string }>, res: Response) {
+    return this.setArchived(req, res, false);
+  }
+
+  async statement(req: Request<{ id: string; month: string }>, res: Response) {
+    try {
+      const user = auth(req, res);
+      if (!user) return;
+      const statement = await creditCardService.statement(
+        user.houseId,
+        user.memberId,
+        req.params.id,
+        monthKey.parse(req.params.month),
+      );
+      return res.status(200).json(statement);
+    } catch (error: unknown) {
+      return sendError(res, error, notFound(error));
+    }
+  }
+
   async addPayment(req: Request<{ id: string }>, res: Response) {
     try {
       const user = auth(req, res);
@@ -148,7 +202,7 @@ export class CreditCardController {
         req.params.id,
         parsedBody,
       );
-      return res.status(201).json(result);
+      return res.status(result.repeated ? 200 : 201).json(result);
     } catch (error: unknown) {
       return sendError(res, error, notFound(error));
     }

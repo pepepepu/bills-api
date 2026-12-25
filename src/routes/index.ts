@@ -20,6 +20,7 @@ router.use("/debts", debtRoutes);
 router.use("/supplies", supplyRoutes);
 router.use("/spendings", spendingRoutes);
 router.use("/settlement", settlementRoutes);
+router.use("/settlements", settlementRoutes);
 router.use("/incomes", incomeRoutes);
 router.use("/subscriptions", subscriptionRoutes);
 router.use("/notifications", notificationRoutes);

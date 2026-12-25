@@ -1,99 +1,86 @@
-export interface MemberIncome {
-  id: string;
-  name: string;
-  monthlyIncome: number;
-  extraIncome?: number;
-}
+import { distributeCents, sumCents } from "./invoice.js";
 
-export interface SharedExpense {
-  amount: number;
-  paidByMemberId: string | null;
-}
+type Member = { id: string; incomeCents: number };
 
-export interface SharedDebt {
-  amount: number;
-}
+type SharedItem = { cents: number; paidByMemberId: string | null };
 
-export interface MemberBalance {
-  memberId: string;
-  name: string;
-  monthlyIncome: number;
-  baseIncome: number;
-  extraIncome: number;
-  incomeRatio: number;
-  expectedShare: number;
-  directPayments: number;
-  debtsOwed: number;
-  netBalance: number;
-  status: "DEBTOR" | "CREDITOR" | "SETTLED";
-}
+export type BalanceStatus = "DEBTOR" | "CREDITOR" | "SETTLED";
 
-export interface SettlementResult {
-  totalHouseIncome: number;
-  totalExpenses: number;
-  totalIndividualDebts: number;
-  totalSharedDebts: number;
-  balances: MemberBalance[];
-}
+const statusOf = (cents: number): BalanceStatus => {
+  if (cents < 0) return "DEBTOR";
+  return cents > 0 ? "CREDITOR" : "SETTLED";
+};
 
 export function calculateProportions(
-  members: MemberIncome[],
-  expenses: SharedExpense[],
-  debts: SharedDebt[],
-): SettlementResult {
-  const incomeOf = (m: MemberIncome) =>
-    Number(m.monthlyIncome) + Number(m.extraIncome ?? 0);
+  members: Member[],
+  expenses: SharedItem[],
+  debts: SharedItem[],
+) {
+  const weights = members.map((m) => m.incomeCents);
+  const totalIncome = sumCents(weights);
+  const totalExpenses = sumCents(expenses.map((e) => e.cents));
+  const totalDebts = sumCents(debts.map((d) => d.cents));
+  const expenseShares = distributeCents(totalExpenses, weights);
+  const debtShares = distributeCents(totalDebts, weights);
 
-  const totalHouseIncome = members.reduce((acc, m) => acc + incomeOf(m), 0);
-
-  const totalExpenses = expenses.reduce((acc, e) => acc + Number(e.amount), 0);
-
-  const totalSharedDebts = debts.reduce((acc, d) => acc + Number(d.amount), 0);
-
-  const balances: MemberBalance[] = members.map((member) => {
-    const income = incomeOf(member);
-    const incomeRatio =
-      totalHouseIncome > 0
-        ? income / totalHouseIncome
-        : 1 / (members.length || 1);
-
-    const expectedShare = totalExpenses * incomeRatio;
-
-    const directPayments = expenses
-      .filter((e) => e.paidByMemberId === member.id)
-      .reduce((acc, e) => acc + Number(e.amount), 0);
-
-    const debtsOwed = totalSharedDebts * incomeRatio;
-
-    const netBalance = directPayments - (expectedShare + debtsOwed);
-
-    let status: "DEBTOR" | "CREDITOR" | "SETTLED" = "SETTLED";
-    if (netBalance < -0.01) {
-      status = "DEBTOR";
-    } else if (netBalance > 0.01) {
-      status = "CREDITOR";
-    }
-
+  const balances = members.map((member, index) => {
+    const paid = sumCents(
+      [...expenses, ...debts]
+        .filter((item) => item.paidByMemberId === member.id)
+        .map((item) => item.cents),
+    );
+    const net = paid - expenseShares[index] - debtShares[index];
     return {
       memberId: member.id,
-      name: member.name,
-      monthlyIncome: Number(income.toFixed(2)),
-      baseIncome: Number(Number(member.monthlyIncome).toFixed(2)),
-      extraIncome: Number(Number(member.extraIncome ?? 0).toFixed(2)),
-      incomeRatio: Number(incomeRatio.toFixed(4)),
-      expectedShare: Number(expectedShare.toFixed(2)),
-      directPayments: Number(directPayments.toFixed(2)),
-      debtsOwed: Number(debtsOwed.toFixed(2)),
-      netBalance: Number(netBalance.toFixed(2)),
-      status,
+      incomeRatio: Number(
+        (totalIncome > 0
+          ? member.incomeCents / totalIncome
+          : 1 / members.length
+        ).toFixed(4),
+      ),
+      expectedShare: expenseShares[index],
+      directPayments: paid,
+      debtsOwed: debtShares[index],
+      netBalance: net,
+      status: statusOf(net),
     };
   });
 
-  return {
-    totalHouseIncome: Number(totalHouseIncome.toFixed(2)),
-    totalExpenses: Number(totalExpenses.toFixed(2)),
-    totalIndividualDebts: 0,
-    totalSharedDebts: Number(totalSharedDebts.toFixed(2)),
-    balances,
-  };
+  return { totalExpenses, totalDebts, balances };
+}
+
+export function settlementTransfers(
+  balances: { memberId: string; netBalance: number }[],
+) {
+  const creditors = balances
+    .filter((b) => b.netBalance > 0)
+    .map((b) => ({ id: b.memberId, cents: b.netBalance }));
+  const transfers: {
+    fromMemberId: string;
+    toMemberId: string | null;
+    cents: number;
+  }[] = [];
+
+  for (const debtor of balances.filter((b) => b.netBalance < 0)) {
+    let left = -debtor.netBalance;
+    for (const creditor of creditors) {
+      const cents = Math.min(left, creditor.cents);
+      if (cents === 0) continue;
+      creditor.cents -= cents;
+      left -= cents;
+      transfers.push({
+        fromMemberId: debtor.memberId,
+        toMemberId: creditor.id,
+        cents,
+      });
+    }
+    if (left > 0) {
+      transfers.push({
+        fromMemberId: debtor.memberId,
+        toMemberId: null,
+        cents: left,
+      });
+    }
+  }
+  return transfers;
 }
