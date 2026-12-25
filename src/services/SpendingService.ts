@@ -10,7 +10,6 @@ import {
 import {
   ConvertSpendingInput,
   CreateSpendingInput,
-  SpendingCategory,
   SpendingQuery,
   UpdateSpendingInput,
 } from "../schemas/spending.schema.js";
@@ -18,12 +17,8 @@ import { HttpError } from "../utils/httpError.js";
 import { cycleMonthOfDay } from "../utils/month.js";
 import {
   dateOfDay,
-  noonOfDay,
-  spendingCategoryOf,
   spentAmount,
   spentDay,
-  supplyCategoryOf,
-  supplyCost,
   visibleTo,
 } from "../utils/spending.js";
 import { creditCardSummarySelect } from "./CreditCardService.js";
@@ -48,9 +43,9 @@ const serialize = (row: SpendingRow) => ({
   id: row.id,
   description: row.itemName,
   amount: row.isPurchased ? spentAmount(row) : null,
-  suggestedAmount: row.isPurchased ? null : supplyCost(row) || null,
+  suggestedAmount: row.isPurchased ? null : row.amount && spentAmount(row),
   spentAt: row.isPurchased ? spentDay(row) : null,
-  spendingCategory: row.spendingCategory ?? spendingCategoryOf(row.category),
+  spendingCategory: row.spendingCategory,
   isShared: row.isShared,
   isPurchased: row.isPurchased,
   paymentMethod: row.paymentMethod,
@@ -139,20 +134,8 @@ async function billingMonthOf(
   return cycleMonthOfDay(day, payer?.cycleStartDay);
 }
 
-const categoryFields = (category: SpendingCategory) => ({
-  spendingCategory: category,
-  category: supplyCategoryOf(category),
-});
-
-const amountFields = (amount: number) => ({
-  amount,
-  actualCost: amount,
-  estimatedCost: amount,
-});
-
 const dateFields = (day: string) => ({
   spentAt: dateOfDay(day),
-  purchasedAt: noonOfDay(day),
   needsDateReview: false,
 });
 
@@ -175,6 +158,23 @@ export class SpendingService {
     return rows.map(serialize);
   }
 
+  async listForMonths(houseId: string, memberId: string, months: string[]) {
+    return prisma.supplyChecklist.findMany({
+      where: {
+        houseId,
+        isPurchased: true,
+        billingMonth: { in: months },
+        ...visibleTo(memberId),
+      },
+      select: {
+        amount: true,
+        billingMonth: true,
+        isShared: true,
+        paymentMethod: true,
+      },
+    });
+  }
+
   async listPending(houseId: string, memberId: string) {
     const rows = await prisma.supplyChecklist.findMany({
       where: { houseId, isPurchased: false, ...visibleTo(memberId) },
@@ -191,15 +191,13 @@ export class SpendingService {
   async create(houseId: string, memberId: string, data: CreateSpendingInput) {
     return inTransaction(async (tx) => {
       const next = await this.resolve(tx, houseId, memberId, data);
-      const category = categoryFields(data.spendingCategory);
       const dates = dateFields(data.spentAt);
       const row = {
         houseId,
         itemName: data.description,
         isPurchased: true,
-        ...category,
-        originalCategory: category.category,
-        ...amountFields(data.amount),
+        spendingCategory: data.spendingCategory,
+        amount: data.amount,
         ...dates,
         ...next,
       };
@@ -275,10 +273,6 @@ export class SpendingService {
       throw new HttpError(400, "Informe a data do gasto.");
     }
     const dates = day ? dateFields(day) : {};
-    const knownCategory =
-      current.spendingCategory ?? spendingCategoryOf(current.category);
-    const changedCategory =
-      data.spendingCategory && data.spendingCategory !== knownCategory;
 
     return this.write(
       tx,
@@ -291,10 +285,8 @@ export class SpendingService {
           data: {
             itemName: data.description,
             isPurchased: true,
-            ...(changedCategory && data.spendingCategory
-              ? categoryFields(data.spendingCategory)
-              : { spendingCategory: knownCategory }),
-            ...(data.amount === undefined ? {} : amountFields(data.amount)),
+            spendingCategory: data.spendingCategory,
+            amount: data.amount,
             ...dates,
             ...next,
           },

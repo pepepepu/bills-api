@@ -124,14 +124,9 @@ model SupplyChecklist {
   houseId          String
   house            House       @relation(fields: [houseId], references: [id], onDelete: Cascade)
   itemName         String
-  category         String
-  originalCategory String?
-  spendingCategory String?
-  estimatedCost    Decimal     @default(0.00) @db.Decimal(12, 2)
-  actualCost       Decimal     @default(0.00) @db.Decimal(12, 2)
+  spendingCategory String
   amount           Decimal?    @db.Decimal(12, 2)
   isPurchased      Boolean     @default(false)
-  purchasedAt      DateTime?
   spentAt          DateTime?   @db.Date
   needsDateReview  Boolean     @default(false)
   billingMonth     String

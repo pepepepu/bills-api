@@ -32,12 +32,7 @@ import {
   shiftMonth,
   toMonthKey,
 } from "../utils/month.js";
-import {
-  noonOfDay,
-  spendingCategoryOf,
-  spentAmount,
-  spentDay,
-} from "../utils/spending.js";
+import { noonOfDay, spentAmount, spentDay } from "../utils/spending.js";
 import { invoiceStatement } from "./invoiceStatement.js";
 
 export const creditCardSummarySelect = {
@@ -117,13 +112,9 @@ type LinkedSupply = {
   id: string;
   creditCardId: string | null;
   itemName: string;
-  category: string;
-  spendingCategory: string | null;
-  estimatedCost: unknown;
-  actualCost: unknown;
+  spendingCategory: string;
   amount: unknown;
   billingMonth: string;
-  purchasedAt: Date | null;
   spentAt: Date | null;
 };
 
@@ -159,8 +150,8 @@ const serializeSupply = (s: LinkedSupply) => ({
   id: s.id,
   title: s.itemName,
   amount: spentAmount(s),
-  category: s.category,
-  spendingCategory: s.spendingCategory ?? spendingCategoryOf(s.category),
+  category: s.spendingCategory,
+  spendingCategory: s.spendingCategory,
   spentAt: spentDay(s),
   billingMonth: s.billingMonth,
 });
@@ -404,13 +395,9 @@ export class CreditCardService {
             id: true,
             creditCardId: true,
             itemName: true,
-            category: true,
             spendingCategory: true,
-            estimatedCost: true,
-            actualCost: true,
             amount: true,
             billingMonth: true,
-            purchasedAt: true,
             spentAt: true,
           },
           orderBy: { itemName: "asc" },

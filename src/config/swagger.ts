@@ -1,5 +1,4 @@
 import { SPENDING_CATEGORIES } from "../schemas/spending.schema.js";
-import { SUPPLY_CATEGORIES } from "../schemas/supply.schema.js";
 
 export const swaggerDocument = {
   openapi: "3.0.0",
@@ -284,39 +283,6 @@ export const swaggerDocument = {
             description: "Último mês cobrado (prazo). Nulo = sem prazo.",
           },
           creditCardId: { type: "string", format: "uuid", nullable: true },
-        },
-      },
-      SupplyInput: {
-        type: "object",
-        required: ["itemName", "category", "billingMonth"],
-        properties: {
-          itemName: { type: "string", example: "Detergente Neutro" },
-          category: {
-            type: "string",
-            enum: [...SUPPLY_CATEGORIES],
-            example: "Limpeza",
-          },
-          estimatedCost: { type: "number", example: 3.5 },
-          actualCost: { type: "number", example: 0 },
-          isPurchased: { type: "boolean", example: false },
-          billingMonth: { type: "string", example: "2026-10" },
-          isShared: {
-            type: "boolean",
-            example: true,
-            description: "true = da casa; false = pessoal (só quem lançou vê).",
-          },
-          paymentMethod: {
-            type: "string",
-            enum: ["cash", "voucher", "card"],
-            example: "cash",
-            description: "cash = dinheiro; voucher = vale; card = cartão.",
-          },
-          creditCardId: {
-            type: "string",
-            format: "uuid",
-            nullable: true,
-            description: "Obrigatório com paymentMethod = card.",
-          },
         },
       },
       SpendingFields: {
@@ -937,153 +903,6 @@ export const swaggerDocument = {
         },
       },
     },
-    "/api/supplies": {
-      get: {
-        tags: ["Lista de Compras"],
-        deprecated: true,
-        summary: "Listar itens da compra de início de mês",
-        description:
-          "As rotas /supplies serão retiradas na próxima limpeza. Use /spendings.",
-        security: [{ bearerAuth: [] }],
-        parameters: [
-          {
-            name: "month",
-            in: "query",
-            schema: { type: "string", example: "2026-10" },
-          },
-        ],
-        responses: {
-          200: { description: "Lista de compras" },
-          401: { description: "Não autorizado" },
-        },
-      },
-      post: {
-        tags: ["Lista de Compras"],
-        deprecated: true,
-        summary: "Adicionar item à lista de compras",
-        security: [{ bearerAuth: [] }],
-        requestBody: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: { $ref: "#/components/schemas/SupplyInput" },
-            },
-          },
-        },
-        responses: {
-          201: { description: "Item adicionado com sucesso" },
-          400: { description: "Dados inválidos" },
-        },
-      },
-    },
-    "/api/supplies/categories": {
-      get: {
-        tags: ["Lista de Compras"],
-        deprecated: true,
-        summary: "Categorias aceitas (opções do select)",
-        security: [{ bearerAuth: [] }],
-        responses: {
-          200: { description: "Lista de nomes" },
-          401: { description: "Não autorizado" },
-        },
-      },
-    },
-    "/api/supplies/{id}": {
-      get: {
-        tags: ["Lista de Compras"],
-        deprecated: true,
-        summary: "Buscar item da lista por ID",
-        security: [{ bearerAuth: [] }],
-        parameters: [
-          {
-            name: "id",
-            in: "path",
-            required: true,
-            schema: { type: "string" },
-          },
-        ],
-        responses: {
-          200: { description: "Item encontrado" },
-          404: { description: "Item não encontrado" },
-        },
-      },
-      put: {
-        tags: ["Lista de Compras"],
-        deprecated: true,
-        summary: "Atualizar item da lista",
-        security: [{ bearerAuth: [] }],
-        parameters: [
-          {
-            name: "id",
-            in: "path",
-            required: true,
-            schema: { type: "string" },
-          },
-        ],
-        requestBody: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: { $ref: "#/components/schemas/SupplyInput" },
-            },
-          },
-        },
-        responses: {
-          200: { description: "Item atualizado com sucesso" },
-          400: { description: "Dados inválidos" },
-        },
-      },
-      delete: {
-        tags: ["Lista de Compras"],
-        deprecated: true,
-        summary: "Excluir item da lista",
-        security: [{ bearerAuth: [] }],
-        parameters: [
-          {
-            name: "id",
-            in: "path",
-            required: true,
-            schema: { type: "string" },
-          },
-        ],
-        responses: {
-          200: { description: "Item excluído com sucesso" },
-          400: { description: "Erro ao excluir" },
-        },
-      },
-    },
-    "/api/supplies/{id}/toggle": {
-      patch: {
-        tags: ["Lista de Compras"],
-        deprecated: true,
-        summary: "Marcar ou desmarcar item como comprado",
-        security: [{ bearerAuth: [] }],
-        parameters: [
-          {
-            name: "id",
-            in: "path",
-            required: true,
-            schema: { type: "string" },
-          },
-        ],
-        requestBody: {
-          content: {
-            "application/json": {
-              schema: {
-                type: "object",
-                properties: {
-                  actualCost: { type: "number", example: 4.2 },
-                },
-              },
-            },
-          },
-        },
-        responses: {
-          200: { description: "Status do item alternado" },
-          400: { description: "Dados inválidos" },
-        },
-      },
-    },
     "/api/spendings": {
       get: {
         tags: ["Gastos"],
@@ -1536,7 +1355,7 @@ export const swaggerDocument = {
         tags: ["Resumo"],
         summary: "Dados de vários meses numa resposta (Home e Previsões)",
         description:
-          "Para cada mês devolve expenses, debts, subscriptions, cards (o mesmo de /credit-cards/summary, ou null), incomes (scope=available) e supplies, no mesmo formato das rotas individuais, mais remaining: { cash, cardLimit, total } (Restante do mês). Gasto no cartão desconta só de cardLimit; cash cai quando a fatura é paga com dinheiro próprio. Itens da casa entram pela parte do morador no rateio; os do cartão de outro morador não descontam. remaining também traz income, outflow (por grupo), openInvoice, borrowedPayments e houseShare (parte do morador nas contas da casa, de 0 a 1).",
+          "Para cada mês devolve expenses, debts, subscriptions, cards (o mesmo de /credit-cards/summary, ou null) e incomes (scope=available), no mesmo formato das rotas individuais, mais remaining: { cash, cardLimit, total } (Restante do mês). Gasto no cartão desconta só de cardLimit; cash cai quando a fatura é paga com dinheiro próprio. Itens da casa entram pela parte do morador no rateio; os do cartão de outro morador não descontam. remaining também traz income, outflow (por grupo), openInvoice, borrowedPayments e houseShare (parte do morador nas contas da casa, de 0 a 1).",
         security: [{ bearerAuth: [] }],
         parameters: [
           {

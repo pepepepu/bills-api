@@ -6,13 +6,13 @@ import { type MemberIncome, monthlyIncomes, shareOf } from "./houseShares.js";
 import { ExpenseService } from "./ExpenseService.js";
 import { IncomeService } from "./IncomeService.js";
 import { SubscriptionService } from "./SubscriptionService.js";
-import { SupplyService, toLegacySupply } from "./SupplyService.js";
+import { SpendingService } from "./SpendingService.js";
 
 const expenseService = new ExpenseService();
 const debtService = new DebtService();
 const subscriptionService = new SubscriptionService();
 const incomeService = new IncomeService();
-const supplyService = new SupplyService();
+const spendingService = new SpendingService();
 const creditCardService = new CreditCardService();
 
 function byMonth<T>(
@@ -36,7 +36,7 @@ type MonthData = {
   subscriptions: ({ amount: unknown; type: string } & CardItem)[];
   cards: Awaited<ReturnType<CreditCardService["summary"]>> | null;
   incomes: Awaited<ReturnType<IncomeService["list"]>>;
-  supplies: Awaited<ReturnType<SupplyService["listRows"]>>;
+  spendings: Awaited<ReturnType<SpendingService["listForMonths"]>>;
   members: MemberIncome[];
 };
 
@@ -74,7 +74,7 @@ function remainingOf(data: MonthData, memberId: string) {
     (s) => s.type === "family",
   );
   const spendings = ownPart(
-    data.supplies.filter((s) => s.isPurchased && s.paymentMethod === "cash"),
+    data.spendings.filter((s) => s.paymentMethod === "cash"),
     spentAmount,
     (s) => s.isShared,
   );
@@ -105,7 +105,7 @@ function remainingOf(data: MonthData, memberId: string) {
 
 export class MonthFlowService {
   async list(houseId: string, memberId: string, months: string[]) {
-    const [expenses, debts, subscriptions, cards, incomes, supplies, members] =
+    const [expenses, debts, subscriptions, cards, incomes, spendings, members] =
       await Promise.all([
         expenseService.list(houseId, memberId, months),
         debtService.list(houseId, memberId, months),
@@ -117,14 +117,14 @@ export class MonthFlowService {
             return null;
           }),
         incomeService.list(houseId, memberId, months, "available"),
-        supplyService.listRows(houseId, memberId, months),
+        spendingService.listForMonths(houseId, memberId, months),
         monthlyIncomes(houseId, months),
       ]);
 
     const expensesBy = byMonth(expenses, months, (e) => e.billingMonth);
     const debtsBy = byMonth(debts, months, (d) => d.targetMonth);
     const incomesBy = byMonth(incomes, months, (i) => i.billingMonth);
-    const suppliesBy = byMonth(supplies, months, (s) => s.billingMonth);
+    const spendingsBy = byMonth(spendings, months, (s) => s.billingMonth);
 
     return months.map((month) => {
       const data = {
@@ -133,14 +133,18 @@ export class MonthFlowService {
         subscriptions: subscriptions.get(month) ?? [],
         cards: cards?.get(month) ?? null,
         incomes: incomesBy.get(month) ?? [],
-        supplies: suppliesBy.get(month) ?? [],
       };
-      const incomesOfMonth = members.get(month) ?? [];
       return {
         month,
         ...data,
-        supplies: data.supplies.map(toLegacySupply),
-        remaining: remainingOf({ ...data, members: incomesOfMonth }, memberId),
+        remaining: remainingOf(
+          {
+            ...data,
+            spendings: spendingsBy.get(month) ?? [],
+            members: members.get(month) ?? [],
+          },
+          memberId,
+        ),
       };
     });
   }

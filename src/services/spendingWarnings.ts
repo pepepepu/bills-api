@@ -14,7 +14,6 @@ type SpendingRow = {
   creditCardId: string | null;
   billingMonth: string;
   spentAt: Date | null;
-  purchasedAt: Date | null;
 };
 
 type CardImpact = {

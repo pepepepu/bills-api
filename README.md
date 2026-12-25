@@ -65,8 +65,6 @@ A arquitetura tem camadas simples e bem separadas: **rotas → controllers → s
 | **Repassar uma dívida** | `PATCH /api/debts/:id/rollover` | Vai para o mês seguinte uma única vez |
 | **Chamar a API pelo navegador** | Usar o front oficial | Outras origens são bloqueadas pelo CORS |
  
-> As rotas `/supplies` continuam ativas só para compatibilidade e serão retiradas na próxima limpeza. Use `/spendings`.
- 
 ---
  
 ## 🛡️ 04. SEGURANÇA & CUIDADO TÉCNICO
