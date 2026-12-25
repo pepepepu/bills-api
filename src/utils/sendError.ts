@@ -1,12 +1,7 @@
 import { Response } from "express";
 import { ZodError } from "zod";
+import { HttpError } from "./httpError.js";
 
-/**
- * Responde um erro sem vazar detalhes internos.
- * - Validação (Zod): 400 com a primeira mensagem, em linguagem simples.
- * - Erros de banco/Prisma ou inesperados: 500 genérico; o detalhe fica só no log.
- * - Erros que os services lançam de propósito (new Error("...")): a mensagem deles.
- */
 export function sendError(res: Response, error: unknown, status = 400) {
   if (error instanceof ZodError) {
     const issue = error.issues[0];
@@ -16,8 +11,10 @@ export function sendError(res: Response, error: unknown, status = 400) {
     });
   }
 
-  // Só um `new Error(...)` puro é mensagem pensada para o usuário;
-  // TypeError, PrismaClient*Error etc. são internos.
+  if (error instanceof HttpError) {
+    return res.status(error.status).json({ error: error.message });
+  }
+
   const internal =
     !(error instanceof Error) || error.name !== "Error" || status >= 500;
 

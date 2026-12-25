@@ -26,16 +26,6 @@ function createClient() {
   return new PrismaClient({
     log: ["error"],
     datasourceUrl: databaseUrl(),
-    omit: {
-      supplyChecklist: {
-        amount: true,
-        spentAt: true,
-        needsDateReview: true,
-        paidByMemberId: true,
-        originalCategory: true,
-        spendingCategory: true,
-      },
-    },
   }).$extends({
     query: {
       async $allOperations({ args, query }) {

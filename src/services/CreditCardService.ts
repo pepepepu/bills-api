@@ -1,4 +1,5 @@
 import { prisma } from "../lib/prisma.js";
+import type { Database } from "../lib/transaction.js";
 import {
   CreateCreditCardInput,
   CreateCreditCardPaymentInput,
@@ -22,6 +23,7 @@ import {
   shiftMonth,
   toMonthKey,
 } from "../utils/month.js";
+import { spentAmount, spentDay } from "../utils/spending.js";
 
 export const creditCardSummarySelect = {
   id: true,
@@ -83,8 +85,10 @@ type LinkedSupply = {
   category: string;
   estimatedCost: unknown;
   actualCost: unknown;
+  amount: unknown;
   billingMonth: string;
   purchasedAt: Date | null;
+  spentAt: Date | null;
 };
 
 const sum = (values: unknown[]) => fromCents(sumCents(values.map(toCents)));
@@ -112,12 +116,12 @@ const isActiveIn = (
 const serializeSupply = (s: LinkedSupply) => ({
   id: s.id,
   title: s.itemName,
-  amount: supplyCost(s),
+  amount: spentAmount(s),
   category: s.category,
   billingMonth: s.billingMonth,
 });
 
-const formatBRL = (value: number) =>
+export const formatBRL = (value: number) =>
   new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(
     value,
   );
@@ -126,8 +130,9 @@ export async function assertCreditCardOwner(
   houseId: string,
   memberId: string,
   creditCardId: string,
+  db: Database = prisma,
 ) {
-  const card = await prisma.creditCard.findFirst({
+  const card = await db.creditCard.findFirst({
     where: { id: creditCardId, houseId, memberId },
     select: { id: true },
   });
@@ -141,20 +146,22 @@ export async function resolveCreditCardId(
   memberId: string,
   next: string | null | undefined,
   current: string | null = null,
+  db: Database = prisma,
 ) {
   if (next === undefined) return undefined;
   if (next === null) return null;
   if (next !== current) {
-    await assertCreditCardOwner(houseId, memberId, next);
+    await assertCreditCardOwner(houseId, memberId, next, db);
   }
   return next;
 }
 
-export const supplyCost = (s: { actualCost: unknown; estimatedCost: unknown }) =>
-  Number(s.actualCost) || Number(s.estimatedCost);
-
-async function findHouseCard(houseId: string, creditCardId: string) {
-  const card = await prisma.creditCard.findFirst({
+async function findHouseCard(
+  houseId: string,
+  creditCardId: string,
+  db: Database = prisma,
+) {
+  const card = await db.creditCard.findFirst({
     where: { id: creditCardId, houseId },
     select: { id: true, memberId: true, limit: true },
   });
@@ -171,9 +178,10 @@ export async function assertCardLimit(
   month: string,
   amount: number,
   ignoreIds: string[] = [],
+  db: Database = prisma,
 ) {
-  const card = await findHouseCard(houseId, creditCardId);
-  const available = await new CreditCardService().availableLimit(
+  const card = await findHouseCard(houseId, creditCardId, db);
+  const available = await new CreditCardService(db).availableLimit(
     houseId,
     card.memberId,
     card.id,
@@ -224,6 +232,8 @@ export async function assertCardFitsSubscription(
 }
 
 export class CreditCardService {
+  constructor(private readonly db: Database = prisma) {}
+
   private async load(
     houseId: string,
     memberId: string,
@@ -242,7 +252,7 @@ export class CreditCardService {
     ignoreIds: string[] = [],
   ) {
     const ignored = new Set(ignoreIds);
-    const cards = await prisma.creditCard.findMany({
+    const cards = await this.db.creditCard.findMany({
       where: { houseId, memberId, ...(id ? { id } : {}) },
       orderBy: { createdAt: "asc" },
     });
@@ -259,7 +269,7 @@ export class CreditCardService {
 
     const [expenses, debts, subscriptions, supplies, payments, viewer] =
       await Promise.all([
-        prisma.expense.findMany({
+        this.db.expense.findMany({
           where: { houseId, creditCardId: { in: ids } },
           select: {
             id: true,
@@ -274,7 +284,7 @@ export class CreditCardService {
           },
           orderBy: { createdAt: "asc" },
         }),
-        prisma.debt.findMany({
+        this.db.debt.findMany({
           where: {
             houseId,
             creditCardId: { in: ids },
@@ -295,7 +305,7 @@ export class CreditCardService {
           },
           orderBy: [{ targetMonth: "asc" }, { installmentNumber: "asc" }],
         }),
-        prisma.subscription.findMany({
+        this.db.subscription.findMany({
           where: {
             houseId,
             creditCardId: { in: ids },
@@ -316,7 +326,7 @@ export class CreditCardService {
           },
           orderBy: { billingDay: "asc" },
         }),
-        prisma.supplyChecklist.findMany({
+        this.db.supplyChecklist.findMany({
           where: {
             houseId,
             creditCardId: { in: ids },
@@ -329,16 +339,18 @@ export class CreditCardService {
             category: true,
             estimatedCost: true,
             actualCost: true,
+            amount: true,
             billingMonth: true,
             purchasedAt: true,
+            spentAt: true,
           },
           orderBy: { itemName: "asc" },
         }),
-        prisma.creditCardPayment.findMany({
+        this.db.creditCardPayment.findMany({
           where: { creditCardId: { in: ids } },
           orderBy: [{ paidAt: "asc" }, { createdAt: "asc" }, { id: "asc" }],
         }),
-        prisma.member.findUnique({
+        this.db.member.findUnique({
           where: { id: memberId },
           select: { cycleStartDay: true },
         }),
@@ -397,7 +409,7 @@ export class CreditCardService {
     }
 
     const invoiceMonth = (s: LinkedSupply) =>
-      invoiceMonthOf(s.billingMonth, s.purchasedAt, card, cycleStartDay);
+      invoiceMonthOf(s.billingMonth, spentDay(s), card, cycleStartDay);
 
     const datedMonth = (billingMonth: string, dueDate: Date | null) =>
       dueDate
@@ -449,7 +461,7 @@ export class CreditCardService {
         month: invoiceMonth(s),
         since: invoiceMonth(s),
         limitMonth: s.billingMonth,
-        cents: toCents(supplyCost(s)),
+        cents: toCents(spentAmount(s)),
         usesLimit: true,
       })),
     ];
@@ -521,7 +533,7 @@ export class CreditCardService {
         ...monthExpenses.map((e) => e.amount),
         ...monthDebts.map((d) => d.amount),
         ...monthSubscriptions.map((c) => c.subscription.amount),
-        ...monthSupplies.map(supplyCost),
+        ...monthSupplies.map(spentAmount),
       ].map(toCents),
     );
     const monthlyPaid = sumCents(monthPayments.map((p) => toCents(p.amount)));
@@ -661,6 +673,16 @@ export class CreditCardService {
       ignoreIds,
     );
     return byMonth.get(month)?.[0]?.availableLimit ?? 0;
+  }
+
+  async snapshots(
+    houseId: string,
+    ownerId: string,
+    id: string,
+    months: string[],
+  ) {
+    const byMonth = await this.loadMany(houseId, ownerId, months, id);
+    return new Map(months.map((m) => [m, byMonth.get(m)?.[0]]));
   }
 
   async getById(houseId: string, memberId: string, id: string, month: string) {

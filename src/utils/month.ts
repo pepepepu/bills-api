@@ -71,12 +71,11 @@ export const invoiceCycleOf = (month: string, card: CardDays, startDay = 1) => {
 
 export const invoiceMonthOf = (
   month: string,
-  purchasedAt: Date | null,
+  day: string | null,
   card: CardDays,
   startDay = 1,
 ) => {
-  if (!purchasedAt) return month;
-  const day = localDayKey(purchasedAt);
+  if (!day) return month;
   const inCycle =
     day >= dayKey(dateInCycle(month, startDay, startDay)) &&
     day < dayKey(dateInCycle(shiftMonth(month, 1), startDay, startDay));

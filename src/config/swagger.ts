@@ -1,3 +1,4 @@
+import { SPENDING_CATEGORIES } from "../schemas/spending.schema.js";
 import { SUPPLY_CATEGORIES } from "../schemas/supply.schema.js";
 
 export const swaggerDocument = {
@@ -223,6 +224,105 @@ export const swaggerDocument = {
             format: "uuid",
             nullable: true,
             description: "Obrigatório com paymentMethod = card.",
+          },
+        },
+      },
+      SpendingFields: {
+        type: "object",
+        properties: {
+          description: { type: "string", maxLength: 80, example: "Almoço" },
+          amount: {
+            type: "number",
+            example: 32.9,
+            description: "Maior que zero, com até 2 casas decimais.",
+          },
+          spentAt: { type: "string", format: "date", example: "2026-12-18" },
+          spendingCategory: {
+            type: "string",
+            enum: [...SPENDING_CATEGORIES],
+            example: "Alimentação",
+          },
+          isShared: {
+            type: "boolean",
+            example: true,
+            description: "true = da casa; false = pessoal.",
+          },
+          paymentMethod: {
+            type: "string",
+            enum: ["cash", "voucher", "card"],
+            example: "cash",
+          },
+          creditCardId: {
+            type: "string",
+            format: "uuid",
+            nullable: true,
+            description: "Obrigatório no cartão e vazio nas outras formas.",
+          },
+          paidByMemberId: {
+            type: "string",
+            format: "uuid",
+            nullable: true,
+            description:
+              "Usado em gastos da casa em dinheiro ou vale. No cartão é o dono do cartão; no pessoal, quem lançou.",
+          },
+        },
+      },
+      SpendingInput: {
+        allOf: [
+          { $ref: "#/components/schemas/SpendingFields" },
+          {
+            type: "object",
+            required: [
+              "description",
+              "amount",
+              "spentAt",
+              "spendingCategory",
+              "paymentMethod",
+            ],
+          },
+        ],
+      },
+      SpendingUpdate: {
+        allOf: [
+          { $ref: "#/components/schemas/SpendingFields" },
+          {
+            type: "object",
+            properties: {
+              confirmDate: {
+                type: "boolean",
+                enum: [true],
+                description:
+                  "Confirma a data atual e tira o gasto da revisão de datas.",
+              },
+            },
+          },
+        ],
+      },
+      SpendingConversion: {
+        allOf: [
+          { $ref: "#/components/schemas/SpendingFields" },
+          { type: "object", required: ["amount", "spentAt"] },
+        ],
+      },
+      SpendingWarning: {
+        type: "object",
+        properties: {
+          code: {
+            type: "string",
+            enum: [
+              "CARD_LIMIT_EXCEEDED",
+              "INVOICE_CLOSED",
+              "INVOICE_PAID",
+              "INVOICE_OVERDUE",
+            ],
+          },
+          message: { type: "string" },
+          creditCardId: { type: "string", format: "uuid" },
+          details: {
+            type: "object",
+            nullable: true,
+            description:
+              "Valores em reais. Nulo quando o cartão é de outro morador.",
           },
         },
       },
@@ -876,6 +976,149 @@ export const swaggerDocument = {
         responses: {
           200: { description: "Status do item alternado" },
           400: { description: "Dados inválidos" },
+        },
+      },
+    },
+    "/api/spendings": {
+      get: {
+        tags: ["Gastos"],
+        summary: "Listar gastos registrados",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "month", in: "query", schema: { type: "string", example: "2027-01" } },
+          {
+            name: "category",
+            in: "query",
+            schema: { type: "string", enum: [...SPENDING_CATEGORIES] },
+          },
+          {
+            name: "paymentMethod",
+            in: "query",
+            schema: { type: "string", enum: ["cash", "voucher", "card"] },
+          },
+          { name: "creditCardId", in: "query", schema: { type: "string", format: "uuid" } },
+          {
+            name: "scope",
+            in: "query",
+            schema: { type: "string", enum: ["all", "house", "mine"] },
+            description: "house = da casa; mine = só meus pessoais; all (padrão) = os dois.",
+          },
+          { name: "needsDateReview", in: "query", schema: { type: "boolean" } },
+        ],
+        responses: {
+          200: { description: "Lista de gastos, do mais recente ao mais antigo" },
+          400: { description: "Dados inválidos" },
+          401: { description: "Não autorizado" },
+        },
+      },
+      post: {
+        tags: ["Gastos"],
+        summary: "Registrar gasto",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: { $ref: "#/components/schemas/SpendingInput" },
+            },
+          },
+        },
+        responses: {
+          201: { description: "Gasto registrado, com avisos em warnings" },
+          400: { description: "Dados inválidos" },
+          401: { description: "Não autorizado" },
+        },
+      },
+    },
+    "/api/spendings/categories": {
+      get: {
+        tags: ["Gastos"],
+        summary: "Categorias de gastos",
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: { description: "Lista de nomes" },
+          401: { description: "Não autorizado" },
+        },
+      },
+    },
+    "/api/spendings/legacy-pending": {
+      get: {
+        tags: ["Gastos"],
+        summary: "Listar itens antigos não comprados",
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: { description: "Lista de itens pendentes" },
+          401: { description: "Não autorizado" },
+        },
+      },
+    },
+    "/api/spendings/legacy-pending/{id}/convert": {
+      post: {
+        tags: ["Gastos"],
+        summary: "Registrar item pendente como gasto",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string" } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: { $ref: "#/components/schemas/SpendingConversion" },
+            },
+          },
+        },
+        responses: {
+          200: { description: "Gasto registrado, com avisos em warnings" },
+          400: { description: "Dados inválidos" },
+          404: { description: "Item pendente não encontrado" },
+        },
+      },
+    },
+    "/api/spendings/{id}": {
+      get: {
+        tags: ["Gastos"],
+        summary: "Buscar gasto por ID",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string" } },
+        ],
+        responses: {
+          200: { description: "Gasto encontrado" },
+          404: { description: "Gasto não encontrado" },
+        },
+      },
+      put: {
+        tags: ["Gastos"],
+        summary: "Atualizar gasto",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string" } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: { $ref: "#/components/schemas/SpendingUpdate" },
+            },
+          },
+        },
+        responses: {
+          200: { description: "Gasto atualizado, com avisos em warnings" },
+          400: { description: "Dados inválidos" },
+          404: { description: "Gasto não encontrado" },
+        },
+      },
+      delete: {
+        tags: ["Gastos"],
+        summary: "Excluir gasto ou item pendente",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string" } },
+        ],
+        responses: {
+          200: { description: "Gasto excluído, com avisos em warnings" },
+          404: { description: "Gasto não encontrado" },
         },
       },
     },

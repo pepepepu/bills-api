@@ -1,10 +1,11 @@
 import { fromCents, sumCents, toCents } from "../utils/invoice.js";
-import { CreditCardService, supplyCost } from "./CreditCardService.js";
+import { spentAmount } from "../utils/spending.js";
+import { CreditCardService } from "./CreditCardService.js";
 import { DebtService } from "./DebtService.js";
 import { ExpenseService } from "./ExpenseService.js";
 import { IncomeService } from "./IncomeService.js";
 import { SubscriptionService } from "./SubscriptionService.js";
-import { SupplyService } from "./SupplyService.js";
+import { SupplyService, toLegacySupply } from "./SupplyService.js";
 
 const expenseService = new ExpenseService();
 const debtService = new DebtService();
@@ -30,7 +31,7 @@ type MonthData = {
   subscriptions: ({ amount: unknown } & CardItem)[];
   cards: Awaited<ReturnType<CreditCardService["summary"]>> | null;
   incomes: Awaited<ReturnType<IncomeService["list"]>>;
-  supplies: Awaited<ReturnType<SupplyService["list"]>>;
+  supplies: Awaited<ReturnType<SupplyService["listRows"]>>;
 };
 
 function remainingOf(data: MonthData, memberId: string) {
@@ -49,7 +50,7 @@ function remainingOf(data: MonthData, memberId: string) {
     total(data.subscriptions.filter(paidInCash), (s) => s.amount) +
     total(
       data.supplies.filter((s) => s.isPurchased && s.paymentMethod === "cash"),
-      supplyCost,
+      spentAmount,
     ) +
     toCents(cards?.totalMonthlyPaid ?? 0);
 
@@ -76,7 +77,7 @@ export class MonthFlowService {
             return null;
           }),
         incomeService.list(houseId, memberId, months, "available"),
-        supplyService.list(houseId, memberId, months),
+        supplyService.listRows(houseId, memberId, months),
       ]);
 
     const expensesBy = byMonth(expenses, months, (e) => e.billingMonth);
@@ -93,7 +94,12 @@ export class MonthFlowService {
         incomes: incomesBy.get(month) ?? [],
         supplies: suppliesBy.get(month) ?? [],
       };
-      return { month, ...data, remaining: remainingOf(data, memberId) };
+      return {
+        month,
+        ...data,
+        supplies: data.supplies.map(toLegacySupply),
+        remaining: remainingOf(data, memberId),
+      };
     });
   }
 }

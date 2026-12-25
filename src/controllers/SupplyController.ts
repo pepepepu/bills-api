@@ -11,7 +11,6 @@ import {
 const supplyService = new SupplyService();
 
 export class SupplyController {
-  /** Opções do select de categoria. */
   categories(_req: Request, res: Response) {
     return res.status(200).json(SUPPLY_CATEGORIES);
   }
