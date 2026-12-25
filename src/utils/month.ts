@@ -31,20 +31,26 @@ export const localDayKey = (date: Date) =>
     day: "2-digit",
   }).format(date);
 
-export const cycleMonthOf = (date: Date, startDay = 1) => {
-  const day = localDayKey(date);
+export const cycleMonthOfDay = (day: string, startDay = 1) => {
   const month = day.slice(0, 7);
   return startDay > 1 && day >= dayKey(dateInMonth(month, startDay))
     ? shiftMonth(month, 1)
     : month;
 };
 
-type CardDays = { closingDay: number; dueDay: number };
+export const cycleMonthOf = (date: Date, startDay = 1) =>
+  cycleMonthOfDay(localDayKey(date), startDay);
+
+export type CardDays = { closingDay: number; dueDay: number };
 
 const dueMonthOffset = (card: CardDays) =>
   card.closingDay < card.dueDay ? 0 : 1;
 
-const invoiceMonthOfDay = (day: string, card: CardDays, startDay: number) => {
+export const invoiceMonthOfDay = (
+  day: string,
+  card: CardDays,
+  startDay = 1,
+) => {
   const month = day.slice(0, 7);
   const closing = dayKey(dateInMonth(month, card.closingDay));
   const closingMonth = day <= closing ? month : shiftMonth(month, 1);

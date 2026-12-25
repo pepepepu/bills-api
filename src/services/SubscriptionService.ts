@@ -15,15 +15,10 @@ const include = {
   creditCard: { select: creditCardSummarySelect },
 } as const;
 
-/**
- * Regra de visibilidade: assinatura da família aparece para todos da casa;
- * assinatura pessoal só para o assinante.
- */
 const visibleTo = (memberId: string) => ({
   OR: [{ type: "family" }, { ownerMemberId: memberId }],
 });
 
-/** Assinaturas ativas no mês: começaram até ele e o prazo não passou. */
 export const activeIn = (month: string) => ({
   startMonth: { lte: month },
   OR: [{ endMonth: null }, { endMonth: { gte: month } }],
@@ -33,12 +28,10 @@ type SubscriptionRow = Awaited<
   ReturnType<typeof prisma.subscription.findFirstOrThrow>
 >;
 
-/** Campos calculados para um mês: vencimento, parte de cada um, se pagou. */
 const forMonth = (
   s: SubscriptionRow & { payments?: { billingMonth: string }[] },
   month: string,
   memberCount: number,
-  /** Dia em que começa a janela de pagamentos de quem está vendo. */
   cycleStartDay = 1,
 ) => {
   const amount = Number(s.amount);
@@ -48,9 +41,9 @@ const forMonth = (
     ...rest,
     billingMonth: month,
     dueDate: dateInCycle(month, s.billingDay, cycleStartDay).toISOString(),
-    /** Quanto fica para cada pessoa (família: igual entre os membros só como referência; no rateio vale a renda). */
     shareAmount: Number((amount / people).toFixed(2)),
     paid: (payments ?? []).some((p) => p.billingMonth === month),
+    automatic: s.creditCardId !== null,
   };
 };
 
@@ -85,10 +78,6 @@ export class SubscriptionService {
     });
   }
 
-  /**
-   * Com month: só as assinaturas que cobram naquele mês, já com vencimento,
-   * parte por pessoa e se foi paga. Sem month: todas.
-   */
   async list(houseId: string, memberId: string, month?: string) {
     if (!month) {
       return prisma.subscription.findMany({
@@ -122,10 +111,6 @@ export class SubscriptionService {
     );
   }
 
-  /**
-   * O mesmo que list(month) para vários meses de uma vez, com 3 consultas no
-   * total (em vez de 3 por mês). Devolve as assinaturas de cada mês.
-   */
   async listForMonths(houseId: string, memberId: string, months: string[]) {
     const sorted = [...months].sort();
     const first = sorted[0];
@@ -240,7 +225,6 @@ export class SubscriptionService {
     });
   }
 
-  /** Marca/desmarca a assinatura como paga no mês. */
   async togglePaid(houseId: string, memberId: string, id: string, month: string) {
     await this.getById(houseId, memberId, id);
 
@@ -259,11 +243,6 @@ export class SubscriptionService {
     return { id, billingMonth: month, paid: !existing };
   }
 
-  /**
-   * Remove a assinatura. Com fromMonth, ela deixa de aparecer a partir desse
-   * mês e continua no histórico dos meses anteriores. Se ainda não tinha
-   * cobrado nenhum mês antes disso (ou sem fromMonth), é apagada de vez.
-   */
   async delete(houseId: string, memberId: string, id: string, fromMonth?: string) {
     const current = await this.getById(houseId, memberId, id);
 

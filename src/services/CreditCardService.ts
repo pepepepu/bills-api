@@ -8,6 +8,7 @@ import {
   allocatePayments,
   fromCents,
   invoiceStatus,
+  subscriptionCharges,
   sumCents,
   toCents,
 } from "../utils/invoice.js";
@@ -16,6 +17,7 @@ import {
   dayKey,
   invoiceCycleOf,
   invoiceMonthOf,
+  invoiceMonthOfDay,
   localDayKey,
   shiftMonth,
   toMonthKey,
@@ -70,6 +72,7 @@ type LinkedSubscription = {
   billingDay: number;
   startMonth: string;
   endMonth: string | null;
+  createdAt: Date;
   payments: { billingMonth: string; paidAt: Date }[];
 };
 
@@ -105,9 +108,6 @@ const isActiveIn = (
   s: { startMonth: string; endMonth: string | null },
   month: string,
 ) => s.startMonth <= month && (!s.endMonth || s.endMonth >= month);
-
-const isChargedIn = (s: LinkedSubscription, month: string) =>
-  isActiveIn(s, month) && s.payments.some((p) => p.billingMonth === month);
 
 const serializeSupply = (s: LinkedSupply) => ({
   id: s.id,
@@ -309,6 +309,7 @@ export class CreditCardService {
             billingDay: true,
             startMonth: true,
             endMonth: true,
+            createdAt: true,
             payments: {
               select: { billingMonth: true, paidAt: true },
             },
@@ -398,38 +399,61 @@ export class CreditCardService {
     const invoiceMonth = (s: LinkedSupply) =>
       invoiceMonthOf(s.billingMonth, s.purchasedAt, card, cycleStartDay);
 
+    const datedMonth = (billingMonth: string, dueDate: Date | null) =>
+      dueDate
+        ? invoiceMonthOfDay(dayKey(dueDate), card, cycleStartDay)
+        : billingMonth;
+    const expenseMonth = (e: LinkedExpense) =>
+      datedMonth(e.billingMonth, e.dueDate);
+    const debtMonth = (d: LinkedDebt) => datedMonth(d.targetMonth, d.dueDate);
+    const earliest = (a: string, b: string) => (a < b ? a : b);
+
+    const recurring = subscriptions.flatMap((s) =>
+      subscriptionCharges(s, card, month, cycleStartDay, today).map((c) => ({
+        ...c,
+        subscription: s,
+      })),
+    );
+
     const charges = [
       ...expenses.map((e) => ({
-        month: e.billingMonth,
-        limitMonth: e.billingMonth,
+        month: expenseMonth(e),
+        since: e.billingMonth,
+        limitMonth: earliest(e.billingMonth, expenseMonth(e)),
         cents: toCents(e.amount),
+        usesLimit: true,
       })),
       ...activeDebts.map((d) => {
         const start =
           (d.installmentGroupId && groupStart.get(d.installmentGroupId)) ||
           d.targetMonth;
         return {
-          month: d.targetMonth,
-          limitMonth: start < startMonth ? startMonth : start,
+          month: debtMonth(d),
+          since: d.targetMonth,
+          limitMonth: earliest(
+            start < startMonth ? startMonth : start,
+            debtMonth(d),
+          ),
           cents: toCents(d.amount),
+          usesLimit: true,
         };
       }),
-      ...subscriptions.flatMap((s) =>
-        s.payments
-          .filter((p) => isActiveIn(s, p.billingMonth))
-          .map((p) => ({
-            month: p.billingMonth,
-            limitMonth: p.billingMonth,
-            cents: toCents(s.amount),
-          })),
-      ),
+      ...recurring.map((c) => ({
+        month: c.invoiceMonth,
+        since: c.billingMonth,
+        limitMonth: earliest(c.billingMonth, c.invoiceMonth),
+        cents: toCents(c.subscription.amount),
+        usesLimit: c.charged,
+      })),
       ...supplies.map((s) => ({
         month: invoiceMonth(s),
+        since: invoiceMonth(s),
         limitMonth: s.billingMonth,
         cents: toCents(supplyCost(s)),
+        usesLimit: true,
       })),
     ];
-    const ledger = charges.filter((c) => c.month >= startMonth);
+    const ledger = charges.filter((c) => c.since >= startMonth);
 
     const limit = toCents(card.limit);
     const opening = toCents(card.initialUsedLimit);
@@ -473,14 +497,18 @@ export class CreditCardService {
     );
     const balance =
       opening +
-      sumCents(ledger.filter((c) => c.limitMonth <= month).map((c) => c.cents)) -
+      sumCents(
+        ledger
+          .filter((c) => c.usesLimit && c.limitMonth <= month)
+          .map((c) => c.cents),
+      ) -
       paidByMonth;
     const usedLimit = Math.max(0, balance);
 
-    const monthExpenses = expenses.filter((e) => e.billingMonth === month);
-    const monthDebts = activeDebts.filter((d) => d.targetMonth === month);
-    const monthSubscriptions = subscriptions.filter((s) =>
-      isChargedIn(s, month),
+    const monthExpenses = expenses.filter((e) => expenseMonth(e) === month);
+    const monthDebts = activeDebts.filter((d) => debtMonth(d) === month);
+    const monthSubscriptions = recurring.filter(
+      (c) => c.invoiceMonth === month,
     );
     const monthSupplies = supplies.filter((s) => invoiceMonth(s) === month);
     const nextSupplies = supplies.filter(
@@ -492,7 +520,7 @@ export class CreditCardService {
       [
         ...monthExpenses.map((e) => e.amount),
         ...monthDebts.map((d) => d.amount),
-        ...monthSubscriptions.map((s) => s.amount),
+        ...monthSubscriptions.map((c) => c.subscription.amount),
         ...monthSupplies.map(supplyCost),
       ].map(toCents),
     );
@@ -563,7 +591,7 @@ export class CreditCardService {
           installmentNumber: d.installmentNumber,
           installmentTotal: d.installmentTotal,
         })),
-        subscriptions: monthSubscriptions.map((s) => ({
+        subscriptions: monthSubscriptions.map(({ subscription: s, ...c }) => ({
           id: s.id,
           title: s.title,
           amount: Number(s.amount),
@@ -571,8 +599,27 @@ export class CreditCardService {
           billingDay: s.billingDay,
           startMonth: s.startMonth,
           endMonth: s.endMonth,
+          billingMonth: c.billingMonth,
+          chargeDate: `${c.day}T12:00:00.000Z`,
+          automatic: c.automatic,
+          markedPaid: c.markedPaid,
         })),
         supplies: monthSupplies.map(serializeSupply),
+      },
+      linkedIds: {
+        expenses: expenses
+          .filter((e) => e.billingMonth === month || expenseMonth(e) === month)
+          .map((e) => e.id),
+        debts: activeDebts
+          .filter((d) => d.targetMonth === month || debtMonth(d) === month)
+          .map((d) => d.id),
+        subscriptions: subscriptions
+          .filter(
+            (s) =>
+              isActiveIn(s, month) ||
+              monthSubscriptions.some((c) => c.subscription.id === s.id),
+          )
+          .map((s) => s.id),
       },
       nextInvoiceSupplies: nextSupplies.map(serializeSupply),
       payments: monthPayments.map((p) => {
@@ -696,6 +743,7 @@ export class CreditCardService {
               id: s.id,
               title: s.title,
               amount: s.amount,
+              automatic: s.automatic,
             })),
             ...c.items.supplies.map((s) => ({
               kind: "supply" as const,
@@ -706,11 +754,9 @@ export class CreditCardService {
           ],
         })),
       linkedItemIds: {
-        expenses: cards.flatMap((c) => c.items.expenses.map((e) => e.id)),
-        debts: cards.flatMap((c) => c.items.debts.map((d) => d.id)),
-        subscriptions: cards.flatMap((c) =>
-          c.items.subscriptions.map((s) => s.id),
-        ),
+        expenses: cards.flatMap((c) => c.linkedIds.expenses),
+        debts: cards.flatMap((c) => c.linkedIds.debts),
+        subscriptions: cards.flatMap((c) => c.linkedIds.subscriptions),
         supplies: cards.flatMap((c) => c.items.supplies.map((s) => s.id)),
       },
     };

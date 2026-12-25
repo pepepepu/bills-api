@@ -1,3 +1,14 @@
+import {
+  type CardDays,
+  cycleMonthOf,
+  cycleMonthOfDay,
+  dateInCycle,
+  dayKey,
+  invoiceMonthOfDay,
+  localDayKey,
+  shiftMonth,
+} from "./month.js";
+
 export const toCents = (value: unknown) => Math.round(Number(value) * 100);
 
 export const fromCents = (cents: number) => cents / 100;
@@ -66,4 +77,46 @@ export function invoiceStatus(invoice: {
   }
   if (total === 0) return closed ? "paid" : "open";
   return !closed || creditIn >= total ? "covered" : "paid";
+}
+
+type RecurringCharge = {
+  billingDay: number;
+  startMonth: string;
+  endMonth: string | null;
+  createdAt: Date;
+  payments: { billingMonth: string }[];
+};
+
+export function subscriptionCharges(
+  subscription: RecurringCharge,
+  card: CardDays & { createdAt: Date },
+  month: string,
+  startDay: number,
+  today: string,
+) {
+  const marked = new Set(subscription.payments.map((p) => p.billingMonth));
+  const firstAutomatic = cycleMonthOf(subscription.createdAt, startDay);
+  const cardSince = localDayKey(card.createdAt);
+  const projected = month > cycleMonthOfDay(today, startDay);
+  const last =
+    subscription.endMonth && subscription.endMonth < month
+      ? subscription.endMonth
+      : month;
+
+  const charges = [];
+  for (let m = subscription.startMonth; m <= last; m = shiftMonth(m, 1)) {
+    const day = dayKey(dateInCycle(m, subscription.billingDay, startDay));
+    const automatic =
+      m >= firstAutomatic && day >= cardSince && (projected || day <= today);
+    if (!automatic && !marked.has(m)) continue;
+    charges.push({
+      billingMonth: m,
+      invoiceMonth: invoiceMonthOfDay(day, card, startDay),
+      day,
+      automatic,
+      markedPaid: marked.has(m),
+      charged: day <= today || marked.has(m),
+    });
+  }
+  return charges;
 }
