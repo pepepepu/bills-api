@@ -11,7 +11,6 @@ import {
 
 const incomeService = new IncomeService();
 
-/** Pega casa e membro do token ou responde 401. */
 function auth(req: Request, res: Response) {
   const houseId = req.user?.houseId;
   const memberId = req.user?.sub;
@@ -47,7 +46,6 @@ export class IncomeController {
     if (!ids) return;
     try {
       const { month, mine, scope, kind } = req.query;
-      // mine=true continua valendo como scope=mine.
       const parsedScope = incomeScope
         .optional()
         .parse(mine === "true" ? "mine" : scope || undefined);
@@ -70,7 +68,11 @@ export class IncomeController {
     const ids = auth(req, res);
     if (!ids) return;
     try {
-      const income = await incomeService.getById(ids.houseId, req.params.id);
+      const income = await incomeService.getById(
+        ids.houseId,
+        ids.memberId,
+        req.params.id,
+      );
       return res.status(200).json(income);
     } catch (error: any) {
       return sendError(res, error, 404);

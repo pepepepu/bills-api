@@ -2,7 +2,6 @@ import { z } from "zod";
 
 const month = z.string().regex(/^\d{4}-\d{2}$/);
 
-/** salary: salário fixo · extra: valor variável (soma na contribuição) · voucher: vale/benefício */
 export const incomeKind = z.enum(["salary", "extra", "voucher"]);
 
 export const createIncomeSchema = z.object({
@@ -11,9 +10,7 @@ export const createIncomeSchema = z.object({
   kind: incomeKind.default("salary"),
   received: z.boolean().default(false),
   billingMonth: month,
-  /** Entrada da casa (não é de ninguém). */
   isShared: z.boolean().default(false),
-  /** Previsão de entrada. */
   expectedDate: z.string().datetime().optional().nullable(),
 });
 
@@ -27,10 +24,6 @@ export const updateIncomeSchema = z.object({
   expectedDate: z.string().datetime().optional().nullable(),
 });
 
-/**
- * mine: só minhas pessoais · house: entradas da casa ·
- * available: minhas pessoais + da casa · all: tudo da casa
- */
 export const incomeScope = z.enum(["mine", "house", "available", "all"]);
 
 export const copyIncomesSchema = z.object({

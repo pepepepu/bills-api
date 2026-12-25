@@ -19,8 +19,7 @@ export class SettlementService {
       throw new Error("Casa não encontrada.");
     }
 
-    // As consultas não dependem umas das outras: vão todas juntas.
-    const [members, expenses, familySubscriptions, debts, extras] =
+    const [members, expenses, familySubscriptions, sharedDebts, extras] =
       await Promise.all([
         prisma.member.findMany({
           where: { houseId },
@@ -32,7 +31,6 @@ export class SettlementService {
             isShared: true,
           },
         }),
-        // Assinaturas da família entram como conta da casa, paga pelo assinante.
         prisma.subscription.findMany({
           where: { houseId, type: "family", ...activeIn(billingMonth) },
         }),
@@ -40,12 +38,10 @@ export class SettlementService {
           where: {
             houseId,
             targetMonth: billingMonth,
-            type: "individual",
+            type: "family",
             status: { in: ["open", "postponed"] },
           },
         }),
-        // Entradas extras do mês somam na renda de cada membro (contribuição).
-        // Extras da casa (isShared) não são de ninguém e ficam de fora.
         prisma.income.groupBy({
           by: ["memberId"],
           where: { houseId, billingMonth, kind: "extra", isShared: false },
@@ -74,12 +70,7 @@ export class SettlementService {
       })),
     ];
 
-    const mappedDebts = debts
-      .filter((d) => d.debtorMemberId !== null)
-      .map((d) => ({
-        debtorMemberId: d.debtorMemberId as string,
-        amount: Number(d.amount),
-      }));
+    const mappedDebts = sharedDebts.map((d) => ({ amount: Number(d.amount) }));
 
     const report = calculateProportions(
       mappedMembers,

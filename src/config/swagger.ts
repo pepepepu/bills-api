@@ -891,7 +891,7 @@ export const swaggerDocument = {
             in: "query",
             schema: { type: "string", enum: ["mine", "house", "available", "all"] },
             description:
-              "mine = só minhas pessoais; house = entradas da casa; available = minhas pessoais + as da casa (usado no saldo); all (padrão) = todas da casa.",
+              "mine = só minhas pessoais; house = entradas da casa; available e all (padrão) = minhas pessoais + as da casa. Entradas pessoais de outros moradores nunca são devolvidas.",
           },
           { name: "kind", in: "query", schema: { type: "string", enum: ["salary", "extra", "voucher"] } },
           { name: "mine", in: "query", schema: { type: "boolean" }, description: "true = scope=mine (legado)" },
@@ -951,7 +951,7 @@ export const swaggerDocument = {
         requestBody: {
           content: { "application/json": { schema: { $ref: "#/components/schemas/IncomeInput" } } },
         },
-        responses: { 200: { description: "Atualizada" }, 403: { description: "Não é sua" } },
+        responses: { 200: { description: "Atualizada" }, 403: { description: "Só quem lançou muda entre pessoal e da casa" }, 404: { description: "Não encontrada" } },
       },
       delete: {
         tags: ["Entradas"],
@@ -960,7 +960,7 @@ export const swaggerDocument = {
         parameters: [
           { name: "id", in: "path", required: true, schema: { type: "string" } },
         ],
-        responses: { 200: { description: "Excluída" }, 403: { description: "Não é sua" } },
+        responses: { 200: { description: "Excluída" }, 404: { description: "Não encontrada" } },
       },
     },
     "/api/incomes/{id}/toggle": {
@@ -971,7 +971,7 @@ export const swaggerDocument = {
         parameters: [
           { name: "id", in: "path", required: true, schema: { type: "string" } },
         ],
-        responses: { 200: { description: "Alternada" } },
+        responses: { 200: { description: "Alternada" }, 404: { description: "Não encontrada" } },
       },
     },
     "/api/subscriptions": {

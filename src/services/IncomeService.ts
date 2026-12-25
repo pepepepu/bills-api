@@ -6,7 +6,6 @@ import {
 } from "../schemas/income.schema.js";
 import { monthFilter, shiftDate } from "../utils/month.js";
 
-/** Meses entre "2026-11" e "2027-01" (= 2). */
 const monthsBetween = (from: string, to: string) => {
   const [fy, fm] = from.split("-").map(Number);
   const [ty, tm] = to.split("-").map(Number);
@@ -16,6 +15,10 @@ const monthsBetween = (from: string, to: string) => {
 const include = {
   member: { select: { id: true, name: true } },
 } as const;
+
+const visibleTo = (memberId: string) => ({
+  OR: [{ isShared: true }, { memberId, isShared: false }],
+});
 
 export class IncomeService {
   async create(houseId: string, memberId: string, data: CreateIncomeInput) {
@@ -35,12 +38,6 @@ export class IncomeService {
     });
   }
 
-  /**
-   * Entradas da casa no mês.
-   * scope "mine": só as pessoais do membro · "house": só as da casa ·
-   * "available": as pessoais do membro + as da casa (cálculos do saldo) ·
-   * "all" (padrão): todas da casa (a tela de Compras soma os vales de todos).
-   */
   async list(
     houseId: string,
     memberId: string,
@@ -51,12 +48,10 @@ export class IncomeService {
     return prisma.income.findMany({
       where: {
         houseId,
+        ...visibleTo(memberId),
         ...(billingMonth ? { billingMonth: monthFilter(billingMonth) } : {}),
         ...(scope === "mine" ? { memberId, isShared: false } : {}),
         ...(scope === "house" ? { isShared: true } : {}),
-        ...(scope === "available"
-          ? { OR: [{ memberId, isShared: false }, { isShared: true }] }
-          : {}),
         ...(kind ? { kind } : {}),
       },
       include,
@@ -68,24 +63,12 @@ export class IncomeService {
     });
   }
 
-  async getById(houseId: string, id: string) {
+  async getById(houseId: string, memberId: string, id: string) {
     const income = await prisma.income.findFirst({
-      where: { id, houseId },
+      where: { id, houseId, ...visibleTo(memberId) },
       include,
     });
     if (!income) throw new Error("Entrada não encontrada.");
-    return income;
-  }
-
-  /**
-   * Entrada pessoal: só quem lançou mexe. Entrada da casa (isShared):
-   * qualquer morador mexe.
-   */
-  private async getOwned(houseId: string, memberId: string, id: string) {
-    const income = await this.getById(houseId, id);
-    if (!income.isShared && income.memberId !== memberId) {
-      throw new Error("Só quem lançou a entrada pode alterá-la.");
-    }
     return income;
   }
 
@@ -95,8 +78,7 @@ export class IncomeService {
     id: string,
     data: UpdateIncomeInput,
   ) {
-    const income = await this.getOwned(houseId, memberId, id);
-    // Trocar entre pessoal e da casa: só quem lançou.
+    const income = await this.getById(houseId, memberId, id);
     if (
       data.isShared !== undefined &&
       data.isShared !== income.isShared &&
@@ -128,7 +110,7 @@ export class IncomeService {
   }
 
   async toggleReceived(houseId: string, memberId: string, id: string) {
-    const income = await this.getOwned(houseId, memberId, id);
+    const income = await this.getById(houseId, memberId, id);
     return prisma.income.update({
       where: { id },
       data: { received: !income.received },
@@ -137,15 +119,11 @@ export class IncomeService {
   }
 
   async delete(houseId: string, memberId: string, id: string) {
-    await this.getOwned(houseId, memberId, id);
+    await this.getById(houseId, memberId, id);
     await prisma.income.delete({ where: { id } });
     return { message: "Entrada excluída com sucesso." };
   }
 
-  /**
-   * Copia as entradas fixas (salário e vales) do membro de um mês para outro.
-   * Extras são variáveis e não são copiados.
-   */
   async copyMonth(
     houseId: string,
     memberId: string,
@@ -161,7 +139,6 @@ export class IncomeService {
       },
     });
 
-    // A previsão anda junto com o mês (normalmente +1).
     const delta = monthsBetween(fromMonth, toMonth);
 
     if (previous.length > 0) {

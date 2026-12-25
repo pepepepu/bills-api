@@ -1,9 +1,7 @@
 export interface MemberIncome {
   id: string;
   name: string;
-  /** Renda fixa declarada no cadastro. */
   monthlyIncome: number;
-  /** Entradas extras do mês (kind = "extra"), somadas à renda fixa. */
   extraIncome?: number;
 }
 
@@ -12,15 +10,13 @@ export interface SharedExpense {
   paidByMemberId: string | null;
 }
 
-export interface IndividualDebt {
-  debtorMemberId: string;
+export interface SharedDebt {
   amount: number;
 }
 
 export interface MemberBalance {
   memberId: string;
   name: string;
-  /** Renda considerada no rateio (fixa + extras). */
   monthlyIncome: number;
   baseIncome: number;
   extraIncome: number;
@@ -36,13 +32,14 @@ export interface SettlementResult {
   totalHouseIncome: number;
   totalExpenses: number;
   totalIndividualDebts: number;
+  totalSharedDebts: number;
   balances: MemberBalance[];
 }
 
 export function calculateProportions(
   members: MemberIncome[],
   expenses: SharedExpense[],
-  debts: IndividualDebt[],
+  debts: SharedDebt[],
 ): SettlementResult {
   const incomeOf = (m: MemberIncome) =>
     Number(m.monthlyIncome) + Number(m.extraIncome ?? 0);
@@ -51,10 +48,7 @@ export function calculateProportions(
 
   const totalExpenses = expenses.reduce((acc, e) => acc + Number(e.amount), 0);
 
-  const totalIndividualDebts = debts.reduce(
-    (acc, d) => acc + Number(d.amount),
-    0,
-  );
+  const totalSharedDebts = debts.reduce((acc, d) => acc + Number(d.amount), 0);
 
   const balances: MemberBalance[] = members.map((member) => {
     const income = incomeOf(member);
@@ -69,9 +63,7 @@ export function calculateProportions(
       .filter((e) => e.paidByMemberId === member.id)
       .reduce((acc, e) => acc + Number(e.amount), 0);
 
-    const debtsOwed = debts
-      .filter((d) => d.debtorMemberId === member.id)
-      .reduce((acc, d) => acc + Number(d.amount), 0);
+    const debtsOwed = totalSharedDebts * incomeRatio;
 
     const netBalance = directPayments - (expectedShare + debtsOwed);
 
@@ -100,7 +92,8 @@ export function calculateProportions(
   return {
     totalHouseIncome: Number(totalHouseIncome.toFixed(2)),
     totalExpenses: Number(totalExpenses.toFixed(2)),
-    totalIndividualDebts: Number(totalIndividualDebts.toFixed(2)),
+    totalIndividualDebts: 0,
+    totalSharedDebts: Number(totalSharedDebts.toFixed(2)),
     balances,
   };
 }
