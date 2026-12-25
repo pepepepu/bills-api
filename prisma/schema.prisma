@@ -32,18 +32,11 @@ model Member {
   password           String
   monthlyIncome      Decimal             @db.Decimal(12, 2)
   pixKey             String?
-  /// Dia em que começa a janela de pagamentos do membro (1-28).
-  /// Ex.: 25 => o mês "2026-12" vai de 25/11 a 24/12. 1 = mês do calendário.
   cycleStartDay      Int                 @default(1)
-  /// Lembretes de vencimento por e-mail.
   emailNotifications Boolean             @default(false)
-  /// Quantos dias antes do vencimento avisar (0 = só no dia).
   notifyDaysBefore   Int                 @default(2)
-  /// Também avisar contas que passaram do vencimento sem pagar.
   notifyOverdue      Boolean             @default(true)
-  /// Tema do app: "light", "dark" ou "system" (segue o aparelho).
   themePreference    String              @default("system")
-  /// Modo vendedor: libera a aba de vendas em "Quem me deve".
   sellerMode         Boolean             @default(false)
   role               String              @default("resident")
   createdAt          DateTime            @default(now())
@@ -56,19 +49,17 @@ model Member {
   receivables        Receivable[]
   creditCards        CreditCard[]
   creditCardPayments CreditCardPayment[]
-  ownSupplies        SupplyChecklist[]
+  ownSupplies        SupplyChecklist[]   @relation("SupplyOwner")
+  paidSupplies       SupplyChecklist[]   @relation("SupplyPaidBy")
 
   @@index([houseId])
 }
 
-/// Lembretes já enviados, para não mandar o mesmo aviso duas vezes.
 model EmailReminder {
   id       String   @id @default(uuid())
   memberId String
   member   Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
-  /// "expense:<id>", "debt:<id>" ou "subscription:<id>:<mês>"
   itemKey  String
-  /// "soon" (vence em breve), "today" (vence hoje) ou "overdue" (atrasada)
   stage    String
   sentAt   DateTime @default(now())
 
@@ -81,7 +72,6 @@ model Expense {
   house          House       @relation(fields: [houseId], references: [id], onDelete: Cascade)
   paidByMemberId String?
   paidByMember   Member?     @relation("ExpensePaidBy", fields: [paidByMemberId], references: [id])
-  /// Quem lançou a conta. Conta "só minha" (isShared = false) só aparece para o dono.
   ownerMemberId  String?
   ownerMember    Member?     @relation("ExpenseOwner", fields: [ownerMemberId], references: [id], onDelete: Cascade)
   title          String
@@ -111,12 +101,9 @@ model Debt {
   status             String      @default("open")
   targetMonth        String
   dueDate            DateTime?
-  /// Parcelamento: parcela deste mês e total. As parcelas seguintes são
-  /// criadas automaticamente nos meses seguintes e compartilham o mesmo grupo.
   installmentNumber  Int?
   installmentTotal   Int?
   installmentGroupId String?
-  /// Para quem o usuário deve (opcional).
   creditorName       String?
   creditorPixKey     String?
   creditCardId       String?
@@ -129,29 +116,32 @@ model Debt {
 }
 
 model SupplyChecklist {
-  id            String      @id @default(uuid())
-  houseId       String
-  house         House       @relation(fields: [houseId], references: [id], onDelete: Cascade)
-  itemName      String
-  category      String
-  estimatedCost Decimal     @default(0.00) @db.Decimal(12, 2)
-  actualCost    Decimal     @default(0.00) @db.Decimal(12, 2)
-  isPurchased   Boolean     @default(false)
-  /// Quando foi marcada como comprada: ordena compras e pagamentos do cartão.
-  purchasedAt   DateTime?
-  billingMonth  String
-  /// true = da casa (todos veem); false = pessoal (só o dono vê).
-  isShared      Boolean     @default(true)
-  /// Só nas compras pessoais: quem lançou.
-  ownerMemberId String?
-  ownerMember   Member?     @relation(fields: [ownerMemberId], references: [id], onDelete: Cascade)
-  /// Como foi pago: "cash" (dinheiro), "voucher" (vale) ou "card" (cartão).
-  paymentMethod String      @default("cash")
-  /// Só com paymentMethod = "card". Entra na fatura quando isPurchased.
-  creditCardId  String?
-  creditCard    CreditCard? @relation(fields: [creditCardId], references: [id], onDelete: SetNull)
+  id               String      @id @default(uuid())
+  houseId          String
+  house            House       @relation(fields: [houseId], references: [id], onDelete: Cascade)
+  itemName         String
+  category         String
+  originalCategory String?
+  spendingCategory String?
+  estimatedCost    Decimal     @default(0.00) @db.Decimal(12, 2)
+  actualCost       Decimal     @default(0.00) @db.Decimal(12, 2)
+  amount           Decimal?    @db.Decimal(12, 2)
+  isPurchased      Boolean     @default(false)
+  purchasedAt      DateTime?
+  spentAt          DateTime?   @db.Date
+  needsDateReview  Boolean     @default(false)
+  billingMonth     String
+  isShared         Boolean     @default(true)
+  ownerMemberId    String?
+  ownerMember      Member?     @relation("SupplyOwner", fields: [ownerMemberId], references: [id], onDelete: Cascade)
+  paidByMemberId   String?
+  paidByMember     Member?     @relation("SupplyPaidBy", fields: [paidByMemberId], references: [id], onDelete: SetNull)
+  paymentMethod    String      @default("cash")
+  creditCardId     String?
+  creditCard       CreditCard? @relation(fields: [creditCardId], references: [id], onDelete: SetNull)
 
   @@index([houseId, billingMonth])
+  @@index([houseId, spentAt])
   @@index([creditCardId])
   @@index([ownerMemberId])
 }
@@ -167,35 +157,25 @@ model Income {
   kind         String    @default("salary")
   received     Boolean   @default(false)
   billingMonth String
-  /// Entrada da casa (não é de ninguém): qualquer morador pode alterar.
   isShared     Boolean   @default(false)
-  /// Previsão de quando o dinheiro entra.
   expectedDate DateTime?
   createdAt    DateTime  @default(now())
 
   @@index([houseId, billingMonth])
 }
 
-/// Assinatura mensal recorrente: aparece em todo mês a partir de startMonth
-/// até endMonth (prazo) ou até ser removida.
 model Subscription {
   id            String                @id @default(uuid())
   houseId       String
   house         House                 @relation(fields: [houseId], references: [id], onDelete: Cascade)
-  /// O assinante (quem paga a cobrança).
   ownerMemberId String
   ownerMember   Member                @relation(fields: [ownerMemberId], references: [id], onDelete: Cascade)
   title         String
   amount        Decimal               @db.Decimal(12, 2)
-  /// "individual" (só o assinante vê) ou "family" (cobrada de todos da casa).
   type          String                @default("individual")
-  /// Em quantas pessoas a assinatura é dividida, contando o assinante.
   splitCount    Int                   @default(1)
-  /// Dia do mês da cobrança (1-31).
   billingDay    Int
-  /// Primeiro mês cobrado ("2026-11").
   startMonth    String
-  /// Último mês cobrado (prazo). Nulo = sem prazo.
   endMonth      String?
   creditCardId  String?
   creditCard    CreditCard?           @relation(fields: [creditCardId], references: [id], onDelete: SetNull)
@@ -206,7 +186,6 @@ model Subscription {
   @@index([creditCardId])
 }
 
-/// Marca uma assinatura como paga num mês específico.
 model SubscriptionPayment {
   id             String       @id @default(uuid())
   subscriptionId String
@@ -217,26 +196,20 @@ model SubscriptionPayment {
   @@unique([subscriptionId, billingMonth])
 }
 
-/// Valor a receber: "Quem me deve" (personal) ou venda (sale). Só o dono vê.
 model Receivable {
   id             String                  @id @default(uuid())
   houseId        String
   house          House                   @relation(fields: [houseId], references: [id], onDelete: Cascade)
   memberId       String
   member         Member                  @relation(fields: [memberId], references: [id], onDelete: Cascade)
-  /// "personal" (Quem me deve) ou "sale" (venda).
   kind           String                  @default("personal")
   debtorName     String
   debtorPhone    String?
-  /// Motivo do empréstimo ou produto vendido.
   title          String
   originalAmount Decimal                 @db.Decimal(12, 2)
-  /// Desconto fixo em R$.
   discount       Decimal                 @default(0) @db.Decimal(12, 2)
-  /// Valor final (original - desconto).
   amount         Decimal                 @db.Decimal(12, 2)
   saleDate       DateTime?
-  /// pix | cash | card | boleto | other
   paymentMethod  String?
   notes          String?
   createdAt      DateTime                @default(now())
@@ -245,7 +218,6 @@ model Receivable {
   @@index([memberId, kind])
 }
 
-/// Parcela de um valor a receber.
 model ReceivableInstallment {
   id           String     @id @default(uuid())
   receivableId String
