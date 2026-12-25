@@ -2,7 +2,7 @@
  
 <img src="docs/banner.png" alt="As contas? Deixa com o bills." width="100%" />
  
-# bills. API — Motor do Rateio
+# bills. API
 ### **As contas? Deixa com o bills.**
  
 ![Runtime](https://img.shields.io/badge/RUNTIME-NODE.JS_20+-363636?style=for-the-badge&labelColor=363636)
