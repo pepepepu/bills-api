@@ -4,10 +4,11 @@ import { CreditCardService } from "../services/CreditCardService.js";
 import {
   createCreditCardPaymentSchema,
   createCreditCardSchema,
+  updateCreditCardPaymentSchema,
   updateCreditCardSchema,
 } from "../schemas/creditCard.schema.js";
 import { monthKey } from "../schemas/month.schema.js";
-import { currentMonth, toMonthKey } from "../utils/month.js";
+import { toMonthKey } from "../utils/month.js";
 
 const creditCardService = new CreditCardService();
 
@@ -24,7 +25,7 @@ const auth = (req: Request, res: Response) => {
 const resolveMonth = (query: Request["query"]) => {
   const { month, year } = query;
   if (month === undefined && year === undefined) {
-    return currentMonth();
+    return undefined;
   }
   if (typeof month === "string" && /^\d{4}-\d{2}$/.test(month)) {
     return month;
@@ -203,6 +204,27 @@ export class CreditCardController {
         parsedBody,
       );
       return res.status(result.repeated ? 200 : 201).json(result);
+    } catch (error: unknown) {
+      return sendError(res, error, notFound(error));
+    }
+  }
+
+  async updatePayment(
+    req: Request<{ id: string; paymentId: string }>,
+    res: Response,
+  ) {
+    try {
+      const user = auth(req, res);
+      if (!user) return;
+      const { excess } = updateCreditCardPaymentSchema.parse(req.body);
+      const card = await creditCardService.updatePayment(
+        user.houseId,
+        user.memberId,
+        req.params.id,
+        req.params.paymentId,
+        excess,
+      );
+      return res.status(200).json(card);
     } catch (error: unknown) {
       return sendError(res, error, notFound(error));
     }

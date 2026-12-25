@@ -7,7 +7,7 @@ import {
   type ReminderStage,
 } from "../emails/dueReminder.js";
 import { bankName } from "../config/banks.js";
-import { shiftMonth } from "../utils/month.js";
+import { cycleMonthOfDay, shiftMonth } from "../utils/month.js";
 import { CreditCardService } from "./CreditCardService.js";
 import { SubscriptionService } from "./SubscriptionService.js";
 
@@ -125,7 +125,7 @@ export class NotificationService {
         });
     }
 
-    const thisMonth = today.slice(0, 7);
+    const thisMonth = cycleMonthOfDay(today, member.cycleStartDay);
     const months = [-1, 0, 1, 2].map((d) => shiftMonth(thisMonth, d));
     const [subscriptions, cards] = await Promise.all([
       subscriptionService.listForMonths(member.houseId, member.id, months),

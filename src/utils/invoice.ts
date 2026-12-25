@@ -20,8 +20,12 @@ export type InvoiceStatus = "open" | "closed" | "paid" | "overdue" | "covered";
 
 type InvoiceTotal = { month: string | null; cents: number };
 
+export type PaymentExcess = "credit" | "settle";
+
 type InvoicePayment = {
   id: string;
+  month: string;
+  excess: PaymentExcess;
   cents: number;
   paidAt: Date;
   createdAt: Date;
@@ -46,21 +50,29 @@ export function allocatePayments(
     .sort(byInvoiceMonth);
   const allocations = new Map<
     string,
-    { applied: Allocation[]; credit: number }
+    { applied: Allocation[]; credit: number; unlisted: number }
   >();
 
   for (const payment of [...payments].sort(byPaymentDate)) {
     const applied: Allocation[] = [];
     let left = payment.cents;
+    const settles = payment.excess === "settle";
     for (const invoice of pending) {
       if (left === 0) break;
+      if (settles && invoice.month && invoice.month > payment.month) break;
       const cents = Math.min(left, invoice.cents);
       if (cents === 0) continue;
       invoice.cents -= cents;
       left -= cents;
       applied.push({ month: invoice.month, cents });
     }
-    allocations.set(payment.id, { applied, credit: left });
+    const unlisted = settles ? left : 0;
+    if (unlisted > 0) applied.push({ month: payment.month, cents: unlisted });
+    allocations.set(payment.id, {
+      applied,
+      credit: left - unlisted,
+      unlisted,
+    });
   }
 
   return { pending, allocations };
@@ -160,12 +172,10 @@ export function subscriptionCharges(
     const day = dayKey(
       record?.chargedOn ?? dateInCycle(m, subscription.billingDay, startDay),
     );
+    if (day < cardSince) continue;
     const automatic =
       record?.automatic ||
-      (linked &&
-        m >= firstAutomatic &&
-        day >= cardSince &&
-        (projected || day <= today));
+      (linked && m >= firstAutomatic && (projected || day <= today));
     if (!automatic && !marked.has(m)) continue;
     charges.push({
       billingMonth: m,

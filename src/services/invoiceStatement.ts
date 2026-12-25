@@ -48,6 +48,7 @@ export function invoiceStatement(invoice: CardInvoice) {
   const charges = toCents(invoice.monthlyInvoice);
   const creditCarriedIn = toCents(invoice.creditCarriedIn);
   const creditCarriedOut = toCents(invoice.creditCarriedOut);
+  const unlisted = toCents(invoice.unlistedAmount);
   const payments = toCents(invoice.monthlyPaid);
   const previousBalance = toCents(invoice.previousBalance);
   const coveredByInitialLimit = toCents(invoice.coveredByInitialLimit);
@@ -151,6 +152,7 @@ export function invoiceStatement(invoice: CardInvoice) {
     },
     summary: {
       totalCents: charges,
+      unlistedCents: unlisted,
       previousBalanceCents: previousBalance,
       coveredByInitialLimitCents: coveredByInitialLimit,
       creditCarriedInCents: creditCarriedIn,

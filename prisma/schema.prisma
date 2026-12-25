@@ -286,6 +286,7 @@ model CreditCardPayment {
   paidAt         DateTime   @default(now())
   note           String?
   source         String     @default("own_money")
+  excess         String?
   linkedDebtId   String?    @unique
   linkedDebt     Debt?      @relation(fields: [linkedDebtId], references: [id], onDelete: SetNull)
   idempotencyKey String?

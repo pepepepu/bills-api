@@ -36,6 +36,9 @@ creditCardRoutes.post("/:id/unarchive", (req, res) =>
 creditCardRoutes.post("/:id/payments", (req, res) =>
   creditCardController.addPayment(req, res),
 );
+creditCardRoutes.patch("/:id/payments/:paymentId", (req, res) =>
+  creditCardController.updatePayment(req, res),
+);
 creditCardRoutes.delete("/:id/payments/:paymentId", (req, res) =>
   creditCardController.deletePayment(req, res),
 );

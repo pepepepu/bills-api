@@ -49,6 +49,10 @@ const loan = z.object({
   creditorPixKey: z.string().trim().max(140).nullish(),
 });
 
+const excess = z.enum(["credit", "settle"]);
+
+export const updateCreditCardPaymentSchema = z.object({ excess });
+
 export const createCreditCardPaymentSchema = z
   .object({
     amount: money.positive().refine((v) => Number(v.toFixed(2)) === v),
@@ -58,6 +62,7 @@ export const createCreditCardPaymentSchema = z
     note: z.string().trim().max(200).optional().nullable(),
     source: z.enum(["own_money", "borrowed"]).default("own_money"),
     loan: loan.nullish(),
+    excess: excess.optional(),
     idempotencyKey: z.string().trim().min(8).max(100).optional(),
   })
   .refine((data) => data.source !== "borrowed" || !!data.loan, {

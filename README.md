@@ -36,6 +36,8 @@ A arquitetura tem camadas simples e bem separadas: **rotas → controllers → s
 * **O Mês Inteiro:** Entradas, contas, dívidas, assinaturas e gastos, sempre organizados por mês.
 * **Gastos:** Valor, data em que aconteceu, categoria, forma de pagamento e quem pagou, em `/spendings`.
 * **Cartões de Crédito:** Cada lançamento entra na fatura pela data e pelo dia de fechamento. O que é pago a mais vira crédito para a próxima, e assinaturas entram sozinhas no dia da cobrança.
+* **Mês Financeiro e Fatura:** O mês é a janela de cada morador, do dia de início até a véspera do próximo. A fatura do mês é a que vence dentro dessa janela, e a fatura em aberto é a do ciclo atual do cartão. O limite utilizado é sempre o de hoje.
+* **Pagamento Acima do Registrado:** A diferença vira crédito para a próxima fatura ou quita compras não registradas, sem gerar crédito. Dá para trocar depois.
 * **Extrato da Fatura:** Período, vencimento, lançamentos, pagamentos e a conta fechada em centavos inteiros, como `58,98 + 270,56 − 177,38 = 152,16`.
 * **Pagamento com Dinheiro Emprestado:** Abate a fatura sem descontar do dinheiro do mês e já cria a dívida com quem emprestou.
 * **Histórico Preservado:** Mudar o valor ou o cartão de uma assinatura não altera faturas fechadas, e cartão com histórico é arquivado em vez de excluído.

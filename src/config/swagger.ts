@@ -129,6 +129,12 @@ export const swaggerDocument = {
               creditorPixKey: { type: "string", example: "joao@pix.com" },
             },
           },
+          excess: {
+            type: "string",
+            enum: ["credit", "settle"],
+            description:
+              "O que fazer com o valor acima do que está registrado: credit leva para a próxima fatura; settle quita compras não registradas, sem gerar crédito. Sem o campo, vale settle só quando a fatura começou antes do cadastro do cartão e não há limite já utilizado informado.",
+          },
           idempotencyKey: {
             type: "string",
             minLength: 8,
@@ -169,6 +175,11 @@ export const swaggerDocument = {
             type: "object",
             properties: {
               totalCents: { type: "integer", example: 17738 },
+              unlistedCents: {
+                type: "integer",
+                example: 0,
+                description: "Parte do total que foi paga sem compra registrada.",
+              },
               previousBalanceCents: { type: "integer", example: 0 },
               creditCarriedInCents: { type: "integer", example: 5898 },
               paymentsCents: { type: "integer", example: 27056 },
@@ -1321,6 +1332,8 @@ export const swaggerDocument = {
       get: {
         tags: ["Cartões de Crédito"],
         summary: "Listar cartões com limite, fatura e pagamentos do mês",
+        description:
+          "month é o mês financeiro do morador, que começa em cycleStartDay. A fatura do mês é a que vence dentro dele. openInvoice é a fatura do ciclo atual do cartão, com todos os itens, e não muda com o mês pedido. usedLimit e availableLimit mostram sempre o limite de hoje. creditPayments lista os pagamentos que viraram crédito.",
         security: [{ bearerAuth: [] }],
         parameters: [
           { name: "month", in: "query", schema: { type: "string", example: "12" } },
@@ -1448,6 +1461,14 @@ export const swaggerDocument = {
       },
     },
     "/api/credit-cards/{id}/payments/{paymentId}": {
+      patch: {
+        tags: ["Cartões de Crédito"],
+        summary: "Definir se o valor pago a mais vira crédito ou quita compras não registradas",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }, { name: "paymentId", in: "path", required: true, schema: { type: "string" } }],
+        requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["excess"], properties: { excess: { type: "string", enum: ["credit", "settle"] } } } } } },
+        responses: { 200: { description: "Cartão atualizado" }, 400: { description: "Dados inválidos" }, 404: { description: "Não encontrado" } },
+      },
       delete: {
         tags: ["Cartões de Crédito"],
         summary: "Estornar pagamento",

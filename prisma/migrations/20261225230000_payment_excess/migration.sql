@@ -1,0 +1,1 @@
+ALTER TABLE "CreditCardPayment" ADD COLUMN IF NOT EXISTS "excess" TEXT;

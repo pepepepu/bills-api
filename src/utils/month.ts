@@ -44,6 +44,9 @@ export const cycleMonthOfDay = (day: string, startDay = 1) => {
 export const cycleMonthOf = (date: Date, startDay = 1) =>
   cycleMonthOfDay(localDayKey(date), startDay);
 
+export const currentCycleMonth = (startDay = 1) =>
+  cycleMonthOf(new Date(), startDay);
+
 export type CardDays = { closingDay: number; dueDay: number };
 
 const dueMonthOffset = (card: CardDays) =>
@@ -90,15 +93,6 @@ export const dateInMonth = (month: string, day: number) => {
   const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
   return new Date(Date.UTC(y, m - 1, Math.min(day, last), 12));
 };
-
-export const currentMonth = () =>
-  new Intl.DateTimeFormat("en-CA", {
-    timeZone: "America/Sao_Paulo",
-    year: "numeric",
-    month: "2-digit",
-  })
-    .format(new Date())
-    .slice(0, 7);
 
 export const toMonthKey = (year: number, month: number) =>
   `${year}-${String(month).padStart(2, "0")}`;
